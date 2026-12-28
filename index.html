@@ -1,0 +1,1957 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#087F8C" />
+  <meta name="description" content="HistoQuest — an interactive histopathology learning game with flashcards, MCQs, and rapid review." />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+
+  <title>HistoQuest — Interactive Histopathology Learning Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      overflow-x: hidden;
+    }
+
+    /* 3D Flashcard Flip Mechanics */
+    .perspective-1000 {
+      perspective: 1200px;
+    }
+    .transform-style-3d {
+      transform-style: preserve-3d;
+      transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .rotate-y-180 {
+      transform: rotateY(180deg);
+    }
+    .backface-hidden {
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+
+    /* Subtle Lab Grid Pattern */
+    .lab-bg {
+      background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* Micro-animations */
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+    .animate-shake {
+      animation: shake 0.38s ease-in-out;
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.95); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.25s ease-out forwards;
+    }
+
+    @keyframes floatUp {
+      0% { transform: translateY(0) scale(1); opacity: 1; }
+      100% { transform: translateY(-28px) scale(1.15); opacity: 0; }
+    }
+    .animate-float-up {
+      animation: floatUp 0.8s ease-out forwards;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #e2e8f0;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+  </style>
+</head>
+<body class="lab-bg min-h-screen flex flex-col">
+
+  <!-- Confetti Overlay Canvas -->
+  <canvas id="confetti-canvas" class="fixed inset-0 pointer-events-none z-50"></canvas>
+
+  <!-- Floating XP Notification Container -->
+  <div id="xp-toast-container" class="fixed top-20 right-6 z-40 pointer-events-none flex flex-col items-end gap-2"></div>
+
+  <!-- Top Clinical Navigation & Gamification Bar -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand / Title -->
+      <div class="flex items-center gap-3 cursor-pointer" onclick="goHome()">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-600 to-indigo-600 flex items-center justify-center text-white shadow-md">
+          <!-- Microscope SVG Icon -->
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 3h6M10 3v5l-2 2v3h8v-3l-2-2V3M6 17h12M8 21h8M12 13v4" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 leading-tight">
+            Histo<span class="text-teal-600">Quest</span>
+          </h1>
+          <p class="text-xs text-slate-500 hidden sm:block">Interactive Histopathology Learning Game</p>
+        </div>
+      </div>
+
+      <!-- Player Stats Pills -->
+      <div class="flex items-center flex-wrap gap-2 sm:gap-3">
+        <!-- Lab Rank Badge -->
+        <div class="flex items-center gap-2 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-xl">
+          <span class="w-2.5 h-2.5 rounded-full bg-indigo-600 animate-pulse"></span>
+          <div class="text-xs">
+            <span class="text-indigo-500 font-medium block leading-none">Rank</span>
+            <span id="header-rank" class="font-bold text-indigo-900">Lab Trainee</span>
+          </div>
+        </div>
+
+        <!-- Total XP -->
+        <div class="flex items-center gap-1.5 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-xl">
+          <svg class="w-4 h-4 text-teal-600" fill="currentColor" viewBox="0 0 20 20">
+            <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+          </svg>
+          <span id="header-xp" class="text-xs sm:text-sm font-extrabold text-teal-800">0 XP</span>
+        </div>
+
+        <!-- Streak -->
+        <div class="flex items-center gap-1.5 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
+          <span class="text-sm">🔥</span>
+          <span id="header-streak" class="text-xs sm:text-sm font-extrabold text-amber-800">0</span>
+        </div>
+
+        <!-- Accuracy -->
+        <div class="hidden md:flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+          <span class="text-xs font-medium text-emerald-700">Acc:</span>
+          <span id="header-acc" class="text-xs sm:text-sm font-extrabold text-emerald-900">0%</span>
+        </div>
+
+        <!-- Sound Toggle -->
+        <button id="sound-toggle-btn" onclick="toggleSound()" title="Toggle Sound Effects" class="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition">
+          <svg id="sound-on-icon" class="w-5 h-5 text-teal-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+          </svg>
+          <svg id="sound-off-icon" class="w-5 h-5 text-slate-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+
+    <!-- ==================== DASHBOARD VIEW ==================== -->
+    <section id="dashboard-view" class="space-y-6 animate-pop">
+
+      <!-- Rank & Progress Banner -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div class="space-y-1.5">
+            <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 text-xs font-semibold">
+              <span>🔬 Interactive Pathology Curriculum</span>
+              <span>•</span>
+              <span>7 Complete Lectures</span>
+            </div>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">
+              Master Histopathology & Cytopathology
+            </h2>
+            <p class="text-sm text-slate-600 max-w-2xl">
+              Select a specific lecture module below or enter the <strong>Full Lab Exam Challenge</strong>. Use Flashcards for active recall, test diagnostic decisions in MCQs, or sprint through True/False statements.
+            </p>
+          </div>
+
+          <!-- Rank Progress Card -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 min-w-[260px] sm:min-w-[300px]">
+            <div class="flex items-center justify-between text-xs font-semibold mb-1.5">
+              <span class="text-slate-500">Current Rank</span>
+              <span id="rank-next-label" class="text-indigo-600">Next: Junior Technician (500 XP)</span>
+            </div>
+            <div class="flex items-center justify-between mb-2">
+              <span id="banner-rank" class="text-base font-extrabold text-slate-900">Lab Trainee</span>
+              <span id="banner-xp" class="text-xs font-bold text-teal-700 bg-teal-100 px-2 py-0.5 rounded-md">0 XP</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+              <div id="rank-progress-bar" class="h-full bg-gradient-to-r from-teal-500 to-indigo-600 rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+            <div class="flex items-center justify-between mt-3 pt-2.5 border-t border-slate-200 text-xs text-slate-500">
+              <span>Best Streak: <strong id="banner-best-streak" class="text-slate-800">0</strong></span>
+              <button onclick="openResetConfirm()" class="text-rose-600 hover:text-rose-700 font-medium underline">Reset Progress</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 1: Choose Game Mode & Options -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-indigo-600">Step 1 • Select Study Mode</span>
+            <h3 class="text-lg font-bold text-slate-900">Choose Your Active Recall Mode</h3>
+          </div>
+
+          <!-- Missed Questions Review Pill + Timer Toggle -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <label class="inline-flex items-center gap-2 bg-slate-100 px-3 py-2 rounded-xl cursor-pointer text-xs font-semibold text-slate-700 hover:bg-slate-200 transition">
+              <input type="checkbox" id="mcq-timer-toggle" class="rounded text-teal-600 focus:ring-teal-500" checked />
+              <span>⏱️ MCQ Timer (25s/q)</span>
+            </label>
+
+            <button id="missed-review-btn" onclick="startMissedReview()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition disabled:opacity-40 disabled:cursor-not-allowed">
+              <span>🎯 Review Missed</span>
+              <span id="missed-count-badge" class="bg-rose-600 text-white px-1.5 py-0.5 rounded-full text-[11px]">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- Mode 1: Flashcard Studio -->
+          <button onclick="selectMode('flashcards')" id="mode-card-flashcards" class="mode-selector-card text-left p-4 rounded-xl border-2 border-teal-500 bg-teal-50/40 hover:bg-teal-50 transition flex flex-col justify-between gap-3">
+            <div class="flex items-start justify-between">
+              <div class="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center text-lg shadow-sm">🗂️</div>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">Spaced Recall</span>
+            </div>
+            <div>
+              <h4 class="font-bold text-slate-900 text-base">Flashcard Studio</h4>
+              <p class="text-xs text-slate-600 mt-1">3D flip cards with clinical pearls, keyboard shortcuts, and self-confidence rating.</p>
+            </div>
+          </button>
+
+          <!-- Mode 2: Multiple-Choice Lab Challenge -->
+          <button onclick="selectMode('mcq')" id="mode-card-mcq" class="mode-selector-card text-left p-4 rounded-xl border-2 border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/30 transition flex flex-col justify-between gap-3">
+            <div class="flex items-start justify-between">
+              <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-lg shadow-sm">🧪</div>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800">+100 XP & Streak</span>
+            </div>
+            <div>
+              <h4 class="font-bold text-slate-900 text-base">Multiple-Choice Lab Challenge</h4>
+              <p class="text-xs text-slate-600 mt-1">Exam-grade 4-option diagnostics with streak multipliers and detailed distractor rationales.</p>
+            </div>
+          </button>
+
+          <!-- Mode 3: Rapid-Fire True/False Sprint -->
+          <button onclick="selectMode('tf')" id="mode-card-tf" class="mode-selector-card text-left p-4 rounded-xl border-2 border-slate-200 bg-white hover:border-amber-300 hover:bg-amber-50/30 transition flex flex-col justify-between gap-3">
+            <div class="flex items-start justify-between">
+              <div class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center text-lg shadow-sm">⚡</div>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">Combo Sprint</span>
+            </div>
+            <div>
+              <h4 class="font-bold text-slate-900 text-base">Rapid-Fire True / False Sprint</h4>
+              <p class="text-xs text-slate-600 mt-1">Fast-paced verification of tricky histotechnology rules, artifacts, and reagent reactions.</p>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Step 2: Select Lecture Module or Boss Mode -->
+      <div class="space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-teal-600">Step 2 • Launch Module</span>
+            <h3 class="text-lg font-bold text-slate-900">Select a Lecture Module to Begin</h3>
+          </div>
+          <span class="text-xs text-slate-500">Click any card below to launch your selected mode immediately</span>
+        </div>
+
+        <!-- All Lectures Mixed Boss Mode Banner -->
+        <div onclick="launchGame('all')" class="cursor-pointer group bg-gradient-to-r from-slate-900 via-indigo-950 to-teal-900 text-white rounded-2xl p-5 sm:p-6 shadow-md hover:shadow-xl transition border border-indigo-700/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div class="space-y-1.5">
+            <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-xs font-bold">
+              <span>🏆 BOSS MODE</span>
+              <span>•</span>
+              <span>Comprehensive Curriculum</span>
+            </div>
+            <h4 class="text-xl font-extrabold tracking-tight group-hover:text-teal-300 transition">
+              Full Lab Exam Challenge (All 7 Lectures Mixed)
+            </h4>
+            <p class="text-xs sm:text-sm text-slate-300 max-w-2xl">
+              Randomized high-yield questions spanning Intro, Terminology, Fixation, Fixative Classification, Decalcification & Kaiserling Museum Prep, Tissue Processing, and Embedding Media.
+            </p>
+          </div>
+          <div class="shrink-0 flex items-center gap-2 bg-teal-500 group-hover:bg-teal-400 text-slate-950 font-extrabold px-5 py-3 rounded-xl shadow transition">
+            <span>Start Boss Challenge</span>
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- 7 Lecture Modules Grid -->
+        <div id="modules-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- Dynamically populated by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== GAMEPLAY ARENA VIEW ==================== -->
+    <section id="arena-view" class="hidden max-w-4xl mx-auto space-y-5 animate-pop">
+
+      <!-- Arena Top Control Bar -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <button onclick="goHome()" class="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3.5 py-2 rounded-xl transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+          </svg>
+          <span>Modules</span>
+        </button>
+
+        <div class="text-center">
+          <span id="arena-mode-badge" class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800">MCQ Challenge</span>
+          <h2 id="arena-module-title" class="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">Lecture 1</h2>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <div class="text-right">
+            <span class="text-[11px] text-slate-400 font-semibold block">Session Score</span>
+            <span id="arena-session-score" class="text-sm sm:text-base font-extrabold text-teal-600">0 pts</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Progress Bar & Timer Row -->
+      <div class="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm space-y-2">
+        <div class="flex items-center justify-between text-xs font-bold text-slate-600">
+          <span id="arena-progress-text">Question 1 of 10</span>
+          <div class="flex items-center gap-3">
+            <span id="arena-combo-badge" class="hidden px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-extrabold">🔥 2x Streak!</span>
+            <span id="arena-timer-display" class="hidden px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 font-mono">⏱️ 25s</span>
+          </div>
+        </div>
+        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+          <div id="arena-progress-bar" class="h-full bg-gradient-to-r from-teal-500 to-indigo-600 rounded-full transition-all duration-300" style="width: 10%"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW A: FLASHCARD STUDIO -->
+      <div id="flashcard-stage" class="hidden space-y-5">
+        <!-- Filter & Shuffle Controls -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button onclick="setFlashcardFilter('all')" id="fc-filter-all" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition">All Cards</button>
+            <button onclick="setFlashcardFilter('review')" id="fc-filter-review" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition">Needs Review</button>
+          </div>
+          <button onclick="shuffleFlashcards()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition">
+            <span>🔀 Shuffle Deck</span>
+          </button>
+        </div>
+
+        <!-- 3D Flip Card -->
+        <div class="perspective-1000 w-full">
+          <div id="flashcard-inner" onclick="flipFlashcard()" class="transform-style-3d relative w-full min-h-[320px] sm:min-h-[360px] cursor-pointer">
+            <!-- Front Side -->
+            <div class="backface-hidden absolute inset-0 bg-white rounded-3xl border-2 border-slate-200 shadow-md p-6 sm:p-10 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span id="fc-front-tag" class="text-xs font-bold px-3 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-200">Lecture 1</span>
+                <span id="fc-status-pill" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">Unrated</span>
+              </div>
+
+              <div class="my-auto text-center py-6">
+                <p class="text-xs uppercase tracking-widest font-bold text-slate-400 mb-3">Term / Diagnostic Concept</p>
+                <h3 id="fc-front-text" class="text-xl sm:text-3xl font-extrabold text-slate-900 leading-snug">
+                  Loading...
+                </h3>
+              </div>
+
+              <div class="text-center text-xs text-slate-400 font-medium">
+                Click card or press <kbd class="px-1.5 py-0.5 bg-slate-100 border border-slate-300 rounded text-slate-600">Space</kbd> to reveal answer
+              </div>
+            </div>
+
+            <!-- Back Side -->
+            <div class="backface-hidden rotate-y-180 absolute inset-0 bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-3xl border-2 border-indigo-700 shadow-lg p-6 sm:p-10 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold px-3 py-1 rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/30">Answer & Mechanism</span>
+                <span id="fc-back-tag" class="text-xs text-slate-400">Lecture 1</span>
+              </div>
+
+              <div class="my-auto space-y-4 py-4">
+                <p id="fc-back-text" class="text-base sm:text-xl font-semibold text-white leading-relaxed">
+                  Definition here...
+                </p>
+                <div class="bg-white/10 border border-white/15 rounded-2xl p-4">
+                  <span class="text-xs font-extrabold uppercase tracking-wider text-amber-300 block mb-1">💡 High-Yield Lab Pearl</span>
+                  <p id="fc-pearl-text" class="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                    Clinical pearl here...
+                  </p>
+                </div>
+              </div>
+
+              <div class="text-center text-xs text-slate-400">
+                Rate your recall below or press <kbd class="px-1.5 py-0.5 bg-white/10 border border-white/20 rounded text-slate-200">1</kbd>, <kbd class="px-1.5 py-0.5 bg-white/10 border border-white/20 rounded text-slate-200">2</kbd>, or <kbd class="px-1.5 py-0.5 bg-white/10 border border-white/20 rounded text-slate-200">3</kbd>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Spaced Confidence Buttons -->
+        <div class="grid grid-cols-3 gap-3">
+          <button onclick="rateFlashcard('review')" class="p-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-200 text-rose-800 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-1">
+            <span>🔄 Needs Review (1)</span>
+            <span class="text-[11px] font-normal text-rose-600">+10 XP • Re-queue</span>
+          </button>
+          <button onclick="rateFlashcard('gotit')" class="p-3.5 rounded-2xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-200 text-amber-800 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-1">
+            <span>👍 Got It (2)</span>
+            <span class="text-[11px] font-normal text-amber-600">+25 XP • Good recall</span>
+          </button>
+          <button onclick="rateFlashcard('mastered')" class="p-3.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 text-emerald-800 font-bold text-xs sm:text-sm transition flex flex-col items-center gap-1">
+            <span>🌟 Mastered (3)</span>
+            <span class="text-[11px] font-normal text-emerald-600">+40 XP • Locked in</span>
+          </button>
+        </div>
+
+        <!-- Prev / Next Navigation -->
+        <div class="flex items-center justify-between pt-1">
+          <button onclick="prevFlashcard()" class="px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+            ← Previous Card
+          </button>
+          <button onclick="finishSession()" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 transition">
+            Complete Session ✓
+          </button>
+          <button onclick="nextFlashcard()" class="px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+            Next Card →
+          </button>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW B: MULTIPLE-CHOICE LAB CHALLENGE -->
+      <div id="mcq-stage" class="hidden space-y-5">
+        <div id="mcq-card" class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+          <div class="flex items-center justify-between gap-2">
+            <span id="mcq-lecture-pill" class="text-xs font-bold px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Lecture 4</span>
+            <span id="mcq-difficulty-pill" class="text-xs font-semibold text-slate-500">Diagnostic Challenge</span>
+          </div>
+
+          <h3 id="mcq-question-text" class="text-lg sm:text-2xl font-extrabold text-slate-900 leading-snug">
+            Question text...
+          </h3>
+
+          <!-- 4 Options -->
+          <div id="mcq-options-container" class="grid grid-cols-1 gap-3">
+            <!-- Populated dynamically -->
+          </div>
+
+          <!-- Instant Rationale Box -->
+          <div id="mcq-feedback-box" class="hidden rounded-2xl p-5 border-2 space-y-2 animate-pop">
+            <div class="flex items-center gap-2">
+              <span id="mcq-feedback-icon" class="text-xl">✅</span>
+              <h4 id="mcq-feedback-title" class="font-extrabold text-base">Correct!</h4>
+            </div>
+            <p id="mcq-rationale-text" class="text-sm leading-relaxed"></p>
+            <div class="pt-3 flex justify-end">
+              <button onclick="nextMcqQuestion()" class="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm transition shadow">
+                Next Question →
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW C: RAPID-FIRE TRUE / FALSE SPRINT -->
+      <div id="tf-stage" class="hidden space-y-5">
+        <div id="tf-card" class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-10 shadow-sm space-y-6 text-center">
+          <div class="flex items-center justify-center gap-2">
+            <span id="tf-lecture-pill" class="text-xs font-bold px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Lecture 3</span>
+            <span class="text-xs font-semibold text-slate-400">Verify Diagnostic Statement</span>
+          </div>
+
+          <div class="py-4">
+            <p id="tf-statement-text" class="text-xl sm:text-2xl font-extrabold text-slate-900 leading-snug max-w-2xl mx-auto">
+              Statement text...
+            </p>
+          </div>
+
+          <!-- True / False Big Action Buttons -->
+          <div id="tf-buttons-row" class="grid grid-cols-2 gap-4 max-w-lg mx-auto">
+            <button onclick="submitTfAnswer(true)" class="p-5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-300 text-emerald-900 font-extrabold text-lg transition shadow-sm flex flex-col items-center gap-1">
+              <span>✔️ TRUE</span>
+              <span class="text-xs font-medium text-emerald-700">Accurate Statement</span>
+            </button>
+            <button onclick="submitTfAnswer(false)" class="p-5 rounded-2xl bg-rose-50 hover:bg-rose-100 border-2 border-rose-300 text-rose-900 font-extrabold text-lg transition shadow-sm flex flex-col items-center gap-1">
+              <span>✖️ FALSE</span>
+              <span class="text-xs font-medium text-rose-700">Incorrect / Trap</span>
+            </button>
+          </div>
+
+          <!-- Instant TF Explanation -->
+          <div id="tf-feedback-box" class="hidden text-left rounded-2xl p-5 border-2 space-y-2 animate-pop">
+            <div class="flex items-center gap-2">
+              <span id="tf-feedback-icon" class="text-xl">✅</span>
+              <h4 id="tf-feedback-title" class="font-extrabold text-base">Spot On!</h4>
+            </div>
+            <p id="tf-rationale-text" class="text-sm leading-relaxed"></p>
+            <div class="pt-3 flex justify-end">
+              <button onclick="nextTfQuestion()" class="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm transition shadow">
+                Continue Sprint →
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ==================== END-OF-ROUND SUMMARY MODAL ==================== -->
+  <div id="summary-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-slate-200 text-center space-y-5 animate-pop">
+      <div id="summary-badge-icon" class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-teal-500 to-indigo-600 text-white flex items-center justify-center text-3xl shadow-lg">
+        🏆
+      </div>
+
+      <div>
+        <span class="text-xs font-bold uppercase tracking-wider text-teal-600">Session Complete</span>
+        <h3 id="summary-title" class="text-2xl font-extrabold text-slate-900 mt-1">Outstanding Lab Work!</h3>
+        <p id="summary-subtitle" class="text-xs sm:text-sm text-slate-500 mt-1">Your active recall session metrics are recorded.</p>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+        <div>
+          <span class="text-[11px] font-semibold text-slate-400 block">XP Earned</span>
+          <span id="summary-xp" class="text-lg font-extrabold text-teal-600">+0</span>
+        </div>
+        <div>
+          <span class="text-[11px] font-semibold text-slate-400 block">Accuracy</span>
+          <span id="summary-accuracy" class="text-lg font-extrabold text-indigo-600">0%</span>
+        </div>
+        <div>
+          <span class="text-[11px] font-semibold text-slate-400 block">Rank</span>
+          <span id="summary-rank" class="text-xs font-extrabold text-slate-800 block mt-1">Lab Trainee</span>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2.5 pt-2">
+        <button id="summary-review-missed-btn" onclick="closeSummaryAndReviewMissed()" class="hidden w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm transition shadow">
+          🎯 Review Missed Questions (<span id="summary-missed-count">0</span>)
+        </button>
+        <button onclick="replayCurrentSession()" class="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm transition shadow">
+          🔄 Play Module Again
+        </button>
+        <button onclick="closeSummaryAndGoHome()" class="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm transition">
+          Back to All Modules
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== CUSTOM CONFIRMATION MODAL (NO window.confirm) ==================== -->
+  <div id="reset-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-pop">
+      <h3 class="text-lg font-extrabold text-slate-900">Reset All Lab Progress?</h3>
+      <p class="text-xs sm:text-sm text-slate-600">
+        This will reset your XP, Lab Rank, streaks, flashcard mastery tags, and missed question history back to zero.
+      </p>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button onclick="closeResetConfirm()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Cancel</button>
+        <button onclick="executeResetProgress()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Yes, Reset Everything</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== CURRICULUM DATA & GAME ENGINE ==================== -->
+  <script>
+    // =========================================================================
+    // 1. CURRICULUM MODULES METADATA (Covering all 7 Lecture Files)
+    // =========================================================================
+    const MODULES = [
+      {
+        id: 'lec1',
+        number: 'Lecture 1',
+        title: 'Intro to Histopathology & Cytopathology',
+        desc: 'Subdivisions, forensic pathology, lab techniques (IHC, EM, frozen), clinical applications & 10-step lab workflow.',
+        color: 'teal',
+        icon: '🔬'
+      },
+      {
+        id: 'lec2',
+        number: 'Lecture 2',
+        title: 'Terminology, Scopes & Biopsies',
+        desc: 'Histos/logia etymology, histochemistry, incisional vs excisional biopsies, needle/endoscopic/marrow & autopsy.',
+        color: 'indigo',
+        icon: '🧬'
+      },
+      {
+        id: 'lec3',
+        number: 'Lecture 3',
+        title: 'Fixation of Tissues & Methods',
+        desc: 'Autolysis vs putrefaction, physical methods (heat, microwave, freeze-drying) & chemical methods (immersion, perfusion, vapor).',
+        color: 'emerald',
+        icon: '🧪'
+      },
+      {
+        id: 'lec4',
+        number: 'Lecture 4',
+        title: 'Classification of Fixatives & Artifacts',
+        desc: 'Coagulant vs non-coagulant, aldehydes, alcohols, oxidizers, metals, picrates, Bouin/Carnoy/Zenker/Helly/B5 & pigments.',
+        color: 'amber',
+        icon: '⚗️'
+      },
+      {
+        id: 'lec5_6',
+        number: 'Lecture 5 & 6',
+        title: 'Fixation Factors, Decalcification & Museum',
+        desc: 'Isoelectric point, osmolality, colored fixatives, organ protocols, Formic vs Nitric acid, endpoint tests & Kaiserling I–III.',
+        color: 'rose',
+        icon: '🦴'
+      },
+      {
+        id: 'lec7',
+        number: 'Lecture 7',
+        title: 'Tissue Processing & Troubleshooting',
+        desc: 'Graded dehydration, anhydrous CuSO4, clearing agents (xylene/chloroform/limonene), infiltration, automation & floaters.',
+        color: 'cyan',
+        icon: '⚙️'
+      },
+      {
+        id: 'lec8',
+        number: 'Lecture 8',
+        title: 'Types of Embedding Media',
+        desc: 'Paraffin wax, Paraplast/DMSO, Carbowax (PEG), Celloidin/LVN, Gelatin/Agar, GMA/MMA resins, Epoxy (Epon/Spurr) & OCT.',
+        color: 'violet',
+        icon: '🧊'
+      }
+    ];
+
+    // =========================================================================
+    // 2. FLASHCARDS BANK (42 High-Yield Cards Across All Lectures)
+    // =========================================================================
+    const FLASHCARDS_DATA = [
+      // Lecture 1
+      { id: 'fc1', mod: 'lec1', front: 'Histopathology vs. Cytopathology', back: 'Histopathology studies diseased tissue architecture removed via biopsy or surgery; Cytopathology examines individual abnormal cells (size, shape, nuclear/cytoplasmic detail).', pearl: 'Histopathology provides definitive tissue context, while cytopathology enables rapid, minimally invasive screening (e.g., Pap smears).' },
+      { id: 'fc2', mod: 'lec1', front: '10-Step Histopathology Laboratory Workflow', back: '1. Accessioning → 2. Fixation → 3. Selection (Grossing) → 4. Tissue Processing (Dehydration, Clearing, Impregnation) → 5. Embedding → 6. Microtomy → 7. Staining → 8. Microscopy → 9. Reporting → 10. Archiving.', pearl: 'Errors during fixation or accessioning cannot be reversed downstream!' },
+      { id: 'fc3', mod: 'lec1', front: 'Forensic Pathology', back: 'Branch of pathology studying post-mortem bodies to answer legal questions regarding sudden, unexpected, or suspicious deaths (natural vs. criminal).', pearl: 'Determines both the cause and manner of death.' },
+      { id: 'fc4', mod: 'lec1', front: 'Frozen Sections (Intraoperative Consultation)', back: 'Rapid diagnostic technique freezing fresh unfixed tissue to evaluate surgical margins and guide surgeons in real time during an operation.', pearl: 'Usually completed within 15–20 minutes using OCT compound in a cryostat.' },
+      { id: 'fc5', mod: 'lec1', front: 'Major Diagnostic Techniques in Histopathology Lab', back: 'Light microscopy (routine H&E), Histochemistry (special chemical stains), Immunohistochemistry (antigen-antibody), Frozen sections, and Electron microscopy.', pearl: 'Histopathology gives the final, definitive diagnosis when blood tests or imaging are inconclusive.' },
+
+      // Lecture 2
+      { id: 'fc6', mod: 'lec2', front: 'Incisional Biopsy vs. Excisional Biopsy', back: 'Incisional biopsy removes only a small representative piece of a large lesion/tumor prior to definitive treatment; Excisional biopsy removes the entire lesion/tumor for diagnosis.', pearl: 'Biopsy derives from Greek "bio" (life) + "opsis" (vision).' },
+      { id: 'fc7', mod: 'lec2', front: 'Histochemistry', back: 'The science of studying the chemical nature and distribution of tissue components (e.g., glycogen, lipids, iron) using specific histological staining methods.', pearl: 'Example: PAS for glycogen, Oil Red O for neutral lipids.' },
+      { id: 'fc8', mod: 'lec2', front: 'Etymology of Histology & Histopathology', back: 'Histos (Greek) = tissue; Logia = knowledge; Pathos = disease. Histology studies normal microscopic tissue structure, while Histopathology studies diseased tissues.', pearl: 'Hierarchy: Cells → Tissues → Organs → Systems → Human Body.' },
+      { id: 'fc9', mod: 'lec2', front: 'Biopsy vs. Autopsy Material', back: 'Biopsy specimens are obtained from living organisms (needle, endoscopic, skin, bone marrow, surgical); Autopsy specimens are post-mortem tissues for forensic or medical research.', pearl: 'Bone marrow and needle biopsies require delicate handling to avoid crush artifacts.' },
+      { id: 'fc10', mod: 'lec2', front: 'Scopes of Histology', back: '1. Education (structure-function correlation), 2. Research (cancer mechanisms, drug toxicity/carcinogenicity), 3. Medical diagnosis & treatment follow-up, 4. Forensic investigation, 5. Pharmaceutical testing.', pearl: 'Histological follow-up evaluates how effectively a tumor responds to therapy.' },
+
+      // Lecture 3
+      { id: 'fc11', mod: 'lec3', front: 'Autolysis vs. Putrefaction', back: 'Autolysis is enzymatic self-digestion by intracellular lysosomal hydrolases after blood supply stops; Putrefaction is tissue decomposition caused by bacterial and fungal overgrowth.', pearl: 'Prompt fixation halts both processes immediately.' },
+      { id: 'fc12', mod: 'lec3', front: 'Perfusion Fixation', back: 'Pumping saline (to clear blood) followed by liquid fixative directly through the intact vascular system (heart or major artery).', pearl: 'Reaches deep internal cells instantaneously; gold standard for whole-brain and animal ultrastructural studies.' },
+      { id: 'fc13', mod: 'lec3', front: 'Vapor Fixation', back: 'Exposing freeze-dried tissues, smears, or volatile compounds to gaseous fixative vapors (formaldehyde, glutaraldehyde, OsO4) inside a sealed chamber.', pearl: 'Prevents liquid solvents from washing away water-soluble substances like biogenic amines.' },
+      { id: 'fc14', mod: 'lec3', front: 'Microwave Fixation', back: 'Uses controlled electromagnetic heating (55–65°C) to accelerate molecular diffusion, slashing fixation time from 24 hours down to 15–30 minutes.', pearl: 'Preserves antigenicity and nucleic acids well when temperature is strictly controlled.' },
+      { id: 'fc15', mod: 'lec3', front: 'Immersion Fixation Requirements', back: 'Submerging excised tissue (sliced ≤ 3–5 mm thick) in a liquid fixative volume at least 10–20 times (15:1–20:1) the tissue volume.', pearl: 'Inadequate volume dilutes the fixative with tissue fluids, causing central autolysis.' },
+
+      // Lecture 4
+      { id: 'fc16', mod: 'lec4', front: 'Non-Coagulant (Cross-Linking) vs. Coagulant Fixatives', back: 'Non-coagulants (Formalin, Glutaraldehyde, OsO4) form covalent methylene bridges converting cytoplasm into a smooth gel; Coagulants (Ethanol, Acetone, Picric acid) remove water shells and precipitate proteins into a porous mesh.', pearl: 'Non-coagulants preserve organelles best but mask antigens (requiring HIER); coagulants shrink tissue but allow fast paraffin penetration.' },
+      { id: 'fc17', mod: 'lec4', front: '10% Neutral Buffered Formalin (NBF) Composition', back: 'Contains 4% formaldehyde gas (10% dilution of commercial 37–40% formalin stock) buffered to pH 7.0–7.4 with phosphate salts.', pearl: 'Penetrates at ~1 mm/hour; buffering prevents acid formalin hematin pigment.' },
+      { id: 'fc18', mod: 'lec4', front: 'Glutaraldehyde in Electron Microscopy', back: 'A 5-carbon dialdehyde (2.5% buffered at 4°C) that forms dense cross-links for TEM, followed by 1% Osmium tetroxide post-fixation.', pearl: 'Penetrates very slowly (<1 mm³ cubes required) and leaves free aldehydes causing false-positive PAS staining.' },
+      { id: 'fc19', mod: 'lec4', front: 'Bouin’s Fluid Formula & Use', back: 'Picric acid + Formalin + Glacial acetic acid. Ideal for GI biopsies, testis, endocrine tissues, and trichrome stains.', pearl: 'Acetic acid swells collagen to counteract picric acid shrinkage, but lyses RBCs. Excess yellow picric acid is washed out with 70% ethanol.' },
+      { id: 'fc20', mod: 'lec4', front: 'Zenker’s Fluid vs. Helly’s Fluid (Zenker-Formol)', back: 'Both contain Mercuric chloride + Potassium dichromate, but Zenker’s adds Acetic acid (lyses RBCs), whereas Helly’s replaces acetic acid with Formalin (preserves RBCs & cytoplasmic granules).', pearl: 'Both leave black mercury pigment removed by Lugol’s iodine + sodium thiosulfate ("de-zenkerization").' },
+      { id: 'fc21', mod: 'lec4', front: 'Carnoy’s Fluid & B5 Fixative', back: 'Carnoy’s (Ethanol + Chloroform + Acetic acid) is a rapid nuclear/glycogen/Nissl fixative; B5 (Mercuric chloride + Sodium acetate + Formalin) gives crisp nuclear chromatin in lymph node/bone marrow biopsies.', pearl: 'Picric acid is explosive when dry and must always be stored under water!' },
+      { id: 'fc22', mod: 'lec4', front: 'Formalin Pigment vs. Mercury Pigment Removal', back: 'Formalin pigment (acid hematin, dark brown birefringent granules over RBCs) is removed with saturated alcoholic picric acid; Mercury pigment is removed with Lugol’s iodine followed by sodium thiosulfate.', pearl: 'Using pH 7.2 NBF prevents formalin pigment formation altogether.' },
+
+      // Lecture 5 & 6
+      { id: 'fc23', mod: 'lec5_6', front: 'Isoelectric Point (IEP) & Osmolality in Fixation', back: 'IEP is the specific pH where protein (+) and (–) charges balance—fixation is most effective here. Hypertonic buffers shrink cells; hypotonic buffers swell cells.', pearl: 'Electron microscopy fixatives use slightly hypertonic buffers (>340 mOsm) adjusted with sucrose for optimal ultrastructure.' },
+      { id: 'fc24', mod: 'lec5_6', front: 'Bench Color Identification of Compound Fixatives', back: 'Orange = Zenker’s, Helly’s, Orth’s (dichromate); Yellow = Bouin’s, Zamboni’s (picric acid); Green = Hollande’s fluid (copper acetate); Transparent/Clear = B-5, 10% NBF, Carnoy’s.', pearl: 'Distinct bench colors prevent accidental reagent mix-ups.' },
+      { id: 'fc25', mod: 'lec5_6', front: 'Organ-Specific Fixation Durations (Eye, Brain, Lung, Kidney)', back: 'Whole Eye: NBF 48 hrs; Whole Brain: NBF 2 weeks (hardens soft neural tissue); Lungs: NBF intrabronchial inflation for 2 hrs; Renal biopsy: Carson’s Modified Millonig’s (supports LM, IF, EM).', pearl: 'Inflating lungs restores collapsed alveolar spaces.' },
+      { id: 'fc26', mod: 'lec5_6', front: 'Formic Acid vs. Nitric Acid (HNO₃) Decalcification', back: 'Formic acid (1–7 days) is gentler, spares hemosiderin, and preserves nuclear/tissue architecture; Nitric acid (1–3 days) is rapid for dense cortical bone but risks nuclear damage if prolonged.', pearl: 'Always fix bone completely before starting decalcification!' },
+      { id: 'fc27', mod: 'lec5_6', front: '5 Tests for Endpoint of Decalcification', back: '1. Physical touch/pliability (bending), 2. Needling (probing for gritty calcium), 3. Radiographic X-Ray (most sensitive physical test), 4. Chemical Ammonium Oxalate test (detects Ca²⁺ in spent fluid), 5. Bubble test (CO₂ evolution).', pearl: 'Never rely solely on needling as it creates mechanical needle tracks.' },
+      { id: 'fc28', mod: 'lec5_6', front: 'Kaiserling I, II & III Museum Preservation Stages', back: 'KI: Neutral formalin + potassium acetate + potassium nitrate (fixation, suspend specimen); KII: 95% alcohol bath (restores natural tissue color); KIII: Glycerin solution (matches refractive index for long-term display).', pearl: 'Specimens in KI must be suspended—resting on the jar bottom creates an artificial flat surface.' },
+
+      // Lecture 7
+      { id: 'fc29', mod: 'lec7', front: 'Graded Ethanol Dehydration & Anhydrous CuSO₄', back: 'Ascending alcohol series (70% → 80% → 95% → 100% ×2–3) prevents osmotic shock. White anhydrous copper sulfate at the bottom of final 100% ethanol turns blue if water exceeds 2%.', pearl: 'Delicate brain or embryonic tissues start at 30%–50% ethanol.' },
+      { id: 'fc30', mod: 'lec7', front: 'Clearing Agents: Xylene vs. Chloroform vs. Limonene', back: 'Xylene (1–3 hrs): rapid, turns tissue translucent, hardens if prolonged; Chloroform (4–12 hrs): minimal shrinkage, non-flammable, does NOT make tissue transparent; Limonene/Citrus oils: gentle biodegradable xylene substitutes.', pearl: 'Clearing agents bridge ethanol and hydrophobic paraffin wax via high refractive index.' },
+      { id: 'fc31', mod: 'lec7', front: 'Paraffin Wax Melting Point Grades', back: 'Soft Paraffin (45–52°C): brain, lung, cool climates; Medium/Routine (56–58°C): standard biopsies; Hard Paraffin (60–68°C): bone, fibrous tissue, tropical climates.', pearl: 'Keep wax baths 2–4°C above melting point; overheating >62°C cooks nuclei and destroys antigens.' },
+      { id: 'fc32', mod: 'lec7', front: 'Anatomical Orientation During Embedding (Blocking Out)', back: 'Tubular structures (arteries, fallopian tubes): embed transversely to show lumen & wall layers; Skin/GI/Cysts: embed on edge (perpendicular); Multiple biopsy cores: align parallel on the exact same plane.', pearl: 'Cool blocks rapidly on a -5°C cold plate to produce small, uniform crystals for smooth ribboning.' },
+      { id: 'fc33', mod: 'lec7', front: 'Physical Factors Accelerating Tissue Processing', back: 'Agitation (cuts time 25–30% by dispersing boundary layers), Heat (37–45°C lowers viscosity), Vacuum (removes trapped air in lung & speeds solvent evaporation), Pressure (forces fluid into dense tissue), and Microwave.', pearl: 'Microwave processors shorten overnight 12-hour schedules to 60–90 minutes.' },
+      { id: 'fc34', mod: 'lec7', front: 'Troubleshooting "Mushy Block" vs. "Xylene Smell / No Ribbon"', back: 'Mushy opaque block = incomplete dehydration/clearing (melt, reverse through xylene & 100% ethanol, re-process). Block smells of xylene & won’t ribbon = xylene carryover in exhausted wax (re-infiltrate in fresh wax).', pearl: '"Floater" cross-contamination comes from dirty forceps or un-skimmed water baths.' },
+
+      // Lecture 8
+      { id: 'fc35', mod: 'lec8', front: 'Modified Paraffin Additives (Paraplast, Beeswax, Microcrystalline, DMSO)', back: 'Paraplast: purified paraffin + plastic polymers for elasticity/ribboning; Beeswax (0.5–2%): boosts adhesiveness; Microcrystalline wax: reduces crystal size/crumbling; DMSO: accelerates infiltration into dense tissue.', pearl: 'Rubber/ceresin additives increase plasticity and prevent brittleness in cold rooms.' },
+      { id: 'fc36', mod: 'lec8', front: 'Carbowax (Polyethylene Glycol / PEG)', back: 'Water-soluble polymer (MW 1,000–6,000) that infiltrates directly from water without alcohol dehydration or xylene clearing, preserving lipids and heat-labile enzymes.', pearl: 'Drawback: hygroscopic, so sections dissolve on regular water baths and need special flotation fluids.' },
+      { id: 'fc37', mod: 'lec8', front: 'Celloidin & Low Viscosity Nitrocellulose (LVN)', back: 'Nitrocellulose dissolved in equal parts absolute ethanol and diethyl ether; processed completely at room temperature (zero heat shrinkage) for whole eyes, large brain slices, and temporal bones.', pearl: 'LVN penetrates faster and yields harder blocks than standard celloidin; blocks are stored wet in 70% alcohol and cannot form ribbons.' },
+      { id: 'fc38', mod: 'lec8', front: 'Gelatin & Agar Embedding Media', back: 'Gelatin: aqueous protein support for necrotic/friable tissues prior to frozen sectioning for lipids (Oil Red O); Agar: aggregates tiny endoscopic biopsies or cytology cell blocks before paraffin processing.', pearl: 'Gelatin blocks require formalin post-fixation to become insoluble before cutting.' },
+      { id: 'fc39', mod: 'lec8', front: 'Glycol Methacrylate (GMA) vs. Methyl Methacrylate (MMA)', back: 'GMA: hydrophilic water-miscible acrylic cutting 0.5–2 µm semi-thin sections for renal/marrow/lymph biopsies; MMA: hydrophobic, ultra-hard acrylic gold standard for undecalcified bone & metallic implants.', pearl: 'MMA preserves osteoid vs. mineralized bone distinctions and requires heavy-duty tungsten carbide knives.' },
+      { id: 'fc40', mod: 'lec8', front: 'Epoxy Resins for Transmission Electron Microscopy (Epon, Araldite, Spurr)', back: 'Provide extreme hardness and electron beam stability for <100 nm (50–90 nm) sections. Epon 812: standard high-contrast; Araldite: minimal curing shrinkage; Spurr’s: ultra-low viscosity for dense bone/plant tissue.', pearl: 'Epoxy resins are hydrophobic and require etching before immunogold labeling.' },
+      { id: 'fc41', mod: 'lec8', front: 'OCT Compound (Optimal Cutting Temperature)', back: 'Polyvinyl alcohol + polyethylene glycol matrix that freezes into an ice-crystal-free solid at -20°C for intraoperative consults (15–20 min), immunofluorescence (DIF), enzymes, and lipid stains.', pearl: 'Rapid snap-freezing prevents water ice crystals ("Swiss cheese" vacuolization artifact).' },
+      { id: 'fc42', mod: 'lec8', front: 'Embedding Artifacts: Overheating vs. Sub-Zero Cooling', back: 'Overheating wax (>65°C) causes severe shrinkage, nuclear hyperchromasia, and lost immunoreactivity; placing warm molds directly into sub-zero freezers causes rapid cooling cracks (cool gently on -5°C plate instead).', pearl: 'Air bubbles around tissue create holes—tap molds gently and use warm forceps.' }
+    ];
+
+    // =========================================================================
+    // 3. MULTIPLE-CHOICE QUESTIONS BANK (38 Exam-Style MCQs)
+    // =========================================================================
+    const MCQ_DATA = [
+      // Lecture 1
+      {
+        id: 'mcq1', mod: 'lec1',
+        q: 'Which pathology discipline focuses specifically on individual abnormal cell morphology (size, shape, nuclear-to-cytoplasmic ratio) rather than overall tissue architecture?',
+        options: ['Cytopathology', 'Surgical Histopathology', 'Forensic Autopsy', 'Dermatopathology'],
+        ans: 0,
+        rationale: 'Cytopathology diagnoses disease by evaluating individual cells (e.g., Pap smears, fine-needle aspirates), whereas histopathology evaluates multi-cellular tissue architecture.'
+      },
+      {
+        id: 'mcq2', mod: 'lec1',
+        q: 'In the standard 10-step histopathology workflow, which sequence immediately follows specimen Accessioning and Fixation?',
+        options: ['Selection (Grossing) → Tissue Processing → Embedding → Microtomy', 'Microtomy → Staining → Tissue Processing → Embedding', 'Embedding → Tissue Processing → Selection → Staining', 'Staining → Embedding → Microtomy → Reporting'],
+        ans: 0,
+        rationale: 'After accessioning and fixation, representative tissue slices are selected (grossed), processed (dehydration, clearing, impregnation), embedded in blocks, and cut via microtomy.'
+      },
+      {
+        id: 'mcq3', mod: 'lec1',
+        q: 'Which laboratory technique is specifically utilized during surgery to assess surgical margins within 15–20 minutes?',
+        options: ['Frozen section cryotomy', 'Electron microscopy', 'Celloidin double embedding', 'Kaiserling museum mounting'],
+        ans: 0,
+        rationale: 'Intraoperative frozen sections rapidly freeze fresh tissue for immediate microscopic evaluation while the patient is still in the operating theater.'
+      },
+
+      // Lecture 2
+      {
+        id: 'mcq4', mod: 'lec2',
+        q: 'A surgeon removes an entire 1.5 cm skin nodule and submits the whole lesion for definitive pathological diagnosis. What type of biopsy is this?',
+        options: ['Excisional biopsy', 'Incisional biopsy', 'Fine-needle aspiration', 'Endoscopic brushings'],
+        ans: 0,
+        rationale: 'An excisional biopsy removes the entire tumor or lesion for diagnosis, whereas an incisional biopsy removes only a small representative wedge of a larger lesion.'
+      },
+      {
+        id: 'mcq5', mod: 'lec2',
+        q: 'Which branch of histological science studies the chemical nature and localization of tissue macromolecules (such as glycogen, mucins, or iron) using specific reactions?',
+        options: ['Histochemistry', 'Forensic pathology', 'Gross anatomy', 'Exfoliative cytology'],
+        ans: 0,
+        rationale: 'Histochemistry identifies the chemical composition of tissue components directly in histological sections using targeted chemical reactions (e.g., PAS, Perls Prussian blue).'
+      },
+      {
+        id: 'mcq6', mod: 'lec2',
+        q: 'Which biopsy type is standardly recommended for sampling deep breast masses or enlarged superficial lymph nodes minimally invasively?',
+        options: ['Needle biopsy', 'Excisional wedge biopsy', 'Post-mortem autopsy', 'Endoscopic mucosal resection'],
+        ans: 0,
+        rationale: 'Needle biopsies (core needle or FNA) are minimally invasive and specifically recommended for breast lesions and lymph nodes.'
+      },
+
+      // Lecture 3
+      {
+        id: 'mcq7', mod: 'lec3',
+        q: 'What is the fundamental biological difference between autolysis and putrefaction?',
+        options: ['Autolysis is self-digestion by intracellular lysosomal enzymes; putrefaction is bacterial/fungal decay', 'Autolysis is caused by bacteria; putrefaction is caused by lysosomal hydrolases', 'Autolysis only occurs in bone; putrefaction only occurs in brain', 'Autolysis requires oxygen; putrefaction occurs only in formalin'],
+        ans: 0,
+        rationale: 'Autolysis results from the release of endogenous lysosomal enzymes following cell death/ischemia, while putrefaction is decomposition driven by microorganisms.'
+      },
+      {
+        id: 'mcq8', mod: 'lec3',
+        q: 'Which fixation method pumps saline followed by liquid fixative through the heart or major arteries to instantaneously preserve deep organs like whole brain?',
+        options: ['Perfusion fixation', 'Immersion fixation', 'Vapor fixation', 'Heat fixation'],
+        ans: 0,
+        rationale: 'Transcardial or vascular perfusion uses the intact capillary network to deliver fixative rapidly to deep internal cells, avoiding slow passive diffusion.'
+      },
+      {
+        id: 'mcq9', mod: 'lec3',
+        q: 'Why is vapor fixation (using heated paraformaldehyde or osmium tetroxide gas) selected for freeze-dried tissues containing biogenic amines?',
+        options: ['It converts soluble substances into insoluble forms without liquid solvents washing them away', 'It decalcifies dense cortical bone simultaneously', 'It cools tissue to -196°C instantly', 'It dissolves excess lipids before H&E staining'],
+        ans: 0,
+        rationale: 'Because vapor fixation involves no liquid phase, highly water-soluble compounds (like catecholamines/biogenic amines) are fixed in situ without leaching out.'
+      },
+      {
+        id: 'mcq10', mod: 'lec3',
+        q: 'What is the standard recommended ratio of liquid fixative volume to tissue specimen volume during immersion fixation?',
+        options: ['15:1 to 20:1', '1:1 to 2:1', '3:1 to 4:1', '50:1 to 100:1'],
+        ans: 0,
+        rationale: 'A fixative-to-tissue volume ratio of 15:1 to 20:1 prevents dilution of the active fixative by tissue fluids and ensures complete penetration.'
+      },
+
+      // Lecture 4
+      {
+        id: 'mcq11', mod: 'lec4',
+        q: 'How do non-coagulant (additive) fixatives like formaldehyde stabilize cellular proteins?',
+        options: ['By forming covalent methylene bridges (-CH₂-) between reactive lysine amino groups, creating a continuous gel', 'By stripping the water shell and precipitating proteins into a porous sponge mesh', 'By oxidizing unsaturated fatty acids into black osmium esters', 'By lowering tissue pH below 2.0 to coagulate nucleoproteins'],
+        ans: 0,
+        rationale: 'Aldehydes are cross-linking (non-coagulant) fixatives that form methylene bridges between protein amino groups, preserving fine organelles in a homogeneous gel.'
+      },
+      {
+        id: 'mcq12', mod: 'lec4',
+        q: 'Routine 10% Neutral Buffered Formalin (NBF) actually contains what final percentage of dissolved formaldehyde gas?',
+        options: ['4% formaldehyde', '10% formaldehyde', '37% formaldehyde', '1% formaldehyde'],
+        ans: 0,
+        rationale: 'Commercial "100% formalin" is a 37–40% w/v aqueous solution of formaldehyde gas; diluting it 1:10 produces 10% formalin, which equals ~4% formaldehyde.'
+      },
+      {
+        id: 'mcq13', mod: 'lec4',
+        q: 'Why does glutaraldehyde produce false-positive background staining if tissue is subsequently stained with Periodic Acid-Schiff (PAS)?',
+        options: ['Its two aldehyde groups leave unreacted free -CHO groups that bind directly to Schiff reagent', 'It contains high concentrations of glycogen', 'It converts all proteins into neutral lipids', 'It dissolves nuclear DNA into the cytoplasm'],
+        ans: 0,
+        rationale: 'Glutaraldehyde is a dialdehyde; unreacted free aldehyde groups remain bound to tissue proteins and react directly with Schiff reagent without periodic acid oxidation.'
+      },
+      {
+        id: 'mcq14', mod: 'lec4',
+        q: 'Which fixative is the standard choice for air-dried peripheral blood smears and bone marrow aspirates prior to Romanowsky (Giemsa/Wright) staining?',
+        options: ['100% Anhydrous Methanol', '95% Wet Ethanol', '2.5% Glutaraldehyde', 'Bouin’s Fluid'],
+        ans: 0,
+        rationale: '100% methanol fixes air-dried blood and marrow smears gently with minimal shrinkage, whereas 95% ethanol is used for wet cytology (Pap) smears.'
+      },
+      {
+        id: 'mcq15', mod: 'lec4',
+        q: 'In compound fixatives like Bouin’s and Carnoy’s fluid, what is the specific purpose of adding glacial acetic acid?',
+        options: ['It swells collagen fibers to counteract shrinkage caused by picric acid/ethanol and preserves nuclear DNA', 'It fixes unsaturated phospholipids and myelin black', 'It buffers the solution to pH 7.4 to protect red blood cells', 'It removes mercury pigment automatically'],
+        ans: 0,
+        rationale: 'Acetic acid causes tissue swelling (counterbalancing picric acid/alcohol shrinkage) and precipitates nucleoproteins, though it lyses erythrocytes.'
+      },
+      {
+        id: 'mcq16', mod: 'lec4',
+        q: 'A pathologist needs to preserve cytoplasmic granules and intact red blood cells in a pituitary/bone marrow biopsy using a mercuric-dichromate fixative. Which fluid should be chosen?',
+        options: ['Helly’s fluid (Zenker-Formol)', 'Zenker’s fluid', 'Carnoy’s fluid', 'Bouin’s fluid'],
+        ans: 0,
+        rationale: 'Helly’s fluid replaces the acetic acid of Zenker’s fluid with formalin, thereby preserving red blood cells and cytoplasmic granules.'
+      },
+      {
+        id: 'mcq17', mod: 'lec4',
+        q: 'How are dark brown birefringent formalin pigment (acid hematin) and black mercury pigment respectively removed from tissue sections?',
+        options: ['Formalin pigment: saturated alcoholic picric acid; Mercury pigment: Lugol’s iodine + sodium thiosulfate', 'Formalin pigment: Lugol’s iodine; Mercury pigment: 70% ethanol', 'Both are removed by soaking in 10% NBF overnight', 'Formalin pigment: running tap water; Mercury pigment: glacial acetic acid'],
+        ans: 0,
+        rationale: 'Acid hematin (formalin pigment) is dissolved by saturated alcoholic picric acid, whereas mercury deposits require oxidation with Lugol’s iodine followed by bleaching in sodium thiosulfate.'
+      },
+      {
+        id: 'mcq18', mod: 'lec4',
+        q: 'Which critical safety precaution applies to solid picric acid in the histopathology laboratory?',
+        options: ['It is explosive when completely dry and must always be stored submerged under water', 'It reacts violently with distilled water to release chlorine gas', 'It must be stored at -80°C to prevent spontaneous boiling', 'It is a harmless sugar substitute'],
+        ans: 0,
+        rationale: 'Dry picric acid (trinitrophenol) is shock-sensitive and explosive; laboratory stock bottles must always be kept moist/under water.'
+      },
+
+      // Lecture 5 & 6
+      {
+        id: 'mcq19', mod: 'lec5_6',
+        q: 'At which pH value is chemical protein fixation generally most effective, requiring buffers to maintain stability during oxidative/reductive reactions?',
+        options: ['At the protein’s Isoelectric Point (IEP), where (+) and (–) charges are equal', 'At pH 1.5 (strongly acidic)', 'At pH 12.0 (strongly alkaline)', 'At 0 mOsm distilled water'],
+        ans: 0,
+        rationale: 'Fixation is most efficient near the protein’s isoelectric point (IEP); buffers prevent pH drift during fixation reactions.'
+      },
+      {
+        id: 'mcq20', mod: 'lec5_6',
+        q: 'You observe a green-colored fixative bottle on the histopathology bench intended for gastrointestinal and endocrine biopsies. Which fixative is it?',
+        options: ['Hollande’s fluid', 'Bouin’s fluid', 'Zenker’s fluid', 'B-5 fixative'],
+        ans: 0,
+        rationale: 'Hollande’s fluid contains copper acetate, giving it a distinctive green color (Bouin’s is yellow; Zenker’s/Helly’s/Orth’s are orange; B-5 is clear).'
+      },
+      {
+        id: 'mcq21', mod: 'lec5_6',
+        q: 'Which organ-specific fixation protocol requires intrabronchial inflation with 10% NBF for 2 hours to restore collapsed alveolar architecture?',
+        options: ['Lungs', 'Whole eyeball', 'Whole brain', 'Renal needle biopsy'],
+        ans: 0,
+        rationale: 'Lungs collapse upon thoracic removal and must be inflated via the bronchus with NBF (2 hrs) to restore normal alveolar spaces.'
+      },
+      {
+        id: 'mcq22', mod: 'lec5_6',
+        q: 'When comparing Formic Acid and Nitric Acid (HNO₃) for bone decalcification, what is a major advantage of Formic Acid?',
+        options: ['It spares hemosiderin pigment and preserves superior nuclear and tissue architecture', 'It decalcifies dense cortical bone in under 2 hours', 'It requires no prior fixation of the bone specimen', 'It turns calcium bright blue for naked-eye viewing'],
+        ans: 0,
+        rationale: 'Formic acid is gentler (1–7 days), preserves hemosiderin and nuclear staining, whereas rapid nitric acid (1–3 days) risks nuclear damage if over-exposed.'
+      },
+      {
+        id: 'mcq23', mod: 'lec5_6',
+        q: 'Which test is considered the most sensitive physical method for verifying the endpoint of bone decalcification without damaging tissue?',
+        options: ['Radiographic (X-Ray) examination', 'Probing the core with a stiff needle', 'Bending the bone aggressively with forceps', 'Smelling the acid container'],
+        ans: 0,
+        rationale: 'Radiography (X-Ray) visualizes even tiny residual radiopaque calcium deposits non-destructively, unlike needling which leaves mechanical holes.'
+      },
+      {
+        id: 'mcq24', mod: 'lec5_6',
+        q: 'In the Kaiserling pathology museum technique, why is the specimen transferred to Kaiserling II (95% alcohol) after initial fixation in Kaiserling I?',
+        options: ['To restore the natural tissue color that was lost during formalin fixation', 'To decalcify bony ribs', 'To dissolve all tissue lipids before paraffin embedding', 'To sterilize glass jars'],
+        ans: 0,
+        rationale: 'Kaiserling I fixes the tissue (with potassium acetate/nitrate), Kaiserling II (95% alcohol) restores natural hemoglobin color, and Kaiserling III (glycerin) preserves it for display.'
+      },
+      {
+        id: 'mcq25', mod: 'lec5_6',
+        q: 'Why must a museum specimen be suspended inside the container during Kaiserling I fixation rather than resting on the bottom?',
+        options: ['To prevent an artificial flat surface from forming as the tissue hardens', 'Because formalin floats above water', 'To expose the tissue to air oxygen', 'To prevent glass corrosion'],
+        ans: 0,
+        rationale: 'Soft tissues resting on the jar bottom flatten under their own weight and permanently harden into an unnatural flat plane.'
+      },
+
+      // Lecture 7
+      {
+        id: 'mcq26', mod: 'lec7',
+        q: 'During tissue processing, a layer of white anhydrous copper sulfate (CuSO₄) at the bottom of the final 100% ethanol bath turns blue. What does this indicate?',
+        options: ['Water content in the alcohol exceeds 2% and the dehydrant is exhausted', 'Xylene has leaked into the ethanol bath', 'The tissue is completely infiltrated with paraffin', 'Formalin has neutralized the alcohol'],
+        ans: 0,
+        rationale: 'White anhydrous CuSO₄ absorbs water and turns blue once moisture exceeds ~2%, alerting technicians to replace the absolute ethanol.'
+      },
+      {
+        id: 'mcq27', mod: 'lec7',
+        q: 'Which clearing agent causes minimal tissue shrinkage, is non-flammable, and is ideal for dense uterine tissue, but does NOT make tissues optically transparent?',
+        options: ['Chloroform', 'Xylene', 'Toluene', 'Limonene'],
+        ans: 0,
+        rationale: 'Chloroform is gentle on dense/uterine tissues with minimal shrinkage and is non-flammable, though its refractive index does not render tissue translucent.'
+      },
+      {
+        id: 'mcq28', mod: 'lec7',
+        q: 'How should a tubular structure (such as an artery or fallopian tube) and a layered epithelial specimen (such as skin) be oriented during paraffin embedding?',
+        options: ['Tubular: transversely (cross-section); Skin: on edge (perpendicular to blade)', 'Tubular: longitudinally; Skin: epidermis flat facing down', 'Both should be embedded randomly at a 45° angle', 'Tubular: on edge; Skin: floating on top of the cassette'],
+        ans: 0,
+        rationale: 'Transverse orientation displays the lumen and all concentric wall layers of tubes, while perpendicular ("on edge") orientation shows epidermis through subcutis in one plane.'
+      },
+      {
+        id: 'mcq29', mod: 'lec7',
+        q: 'A paraffin block emerges from processing feeling soft, mushy, and opaque, and the tissue falls out during cutting. What is the root cause and fix?',
+        options: ['Incomplete dehydration/clearing (trapped water/alcohol); melt block, reverse through xylene & 100% ethanol, and re-process', 'Excessive wax heat (>65°C); soak in ice water', 'Over-fixation in 10% NBF; stain with Lugol’s iodine', 'Using hard paraffin (65°C); cool in liquid nitrogen'],
+        ans: 0,
+        rationale: 'Residual water or alcohol blocks hydrophobic wax infiltration, causing a mushy core. Reversing the block back to absolute alcohol/xylene rescues the specimen.'
+      },
+      {
+        id: 'mcq30', mod: 'lec7',
+        q: 'Why does a paraffin block that smells strongly of xylene fail to form a continuous ribbon during microtomy?',
+        options: ['Clearing agent carried over into exhausted final paraffin baths, softening the wax matrix', 'The microtome blade is too warm', 'Too much beeswax was added to the paraffin', 'The tissue was fixed in Carson’s Millonig fluid'],
+        ans: 0,
+        rationale: 'Residual xylene lowers the melting point and softens the paraffin block, preventing proper compression and serial ribboning.'
+      },
+
+      // Lecture 8
+      {
+        id: 'mcq31', mod: 'lec8',
+        q: 'Which additive is blended into purified paraffin in "Paraplast" to improve elasticity and serial ribboning?',
+        options: ['Regulated molecular weight plastic polymers', '40% formaldehyde', 'Nitric acid', 'Glutaraldehyde'],
+        ans: 0,
+        rationale: 'Paraplast combines purified paraffin with regulated plastic polymers to enhance elasticity, support, and continuous ribbon formation.'
+      },
+      {
+        id: 'mcq32', mod: 'lec8',
+        q: 'Which embedding medium is water-soluble (MW 1,000–6,000), infiltrates tissue directly without alcohol dehydration or xylene clearing, and preserves lipids and heat-labile enzymes?',
+        options: ['Carbowax (Polyethylene Glycol / PEG)', 'Standard Paraffin Wax', 'Methyl Methacrylate (MMA)', 'Epon 812 Epoxy Resin'],
+        ans: 0,
+        rationale: 'Carbowax (PEG) is miscible with water, bypassing lipid-extracting alcohols and xylene, though its hygroscopic sections require special flotation fluids.'
+      },
+      {
+        id: 'mcq33', mod: 'lec8',
+        q: 'Why is Celloidin or Low Viscosity Nitrocellulose (LVN) uniquely suited for whole eyes, large brain slices, and temporal bones?',
+        options: ['It processes entirely at room temperature with zero heat-induced shrinkage or distortion', 'It polymerizes in 5 minutes under UV light', 'It cuts 50 nm sections for electron microscopy', 'It forms long continuous ribbons on rotary microtomes'],
+        ans: 0,
+        rationale: 'Celloidin/LVN requires no heat, preventing thermal distortion of delicate ocular or neural layers, though processing takes weeks and blocks are stored in 70% alcohol.'
+      },
+      {
+        id: 'mcq34', mod: 'lec8',
+        q: 'Which embedding medium is the gold standard for undecalcified bone biopsies and metallic/ceramic implants, requiring heavy-duty tungsten carbide knives?',
+        options: ['Methyl Methacrylate (MMA)', 'Glycol Methacrylate (GMA)', 'Gelatin', 'OCT Compound'],
+        ans: 0,
+        rationale: 'MMA is an extremely hard hydrophobic acrylic resin that cuts undecalcified mineralized bone alongside osteoid without tearing.'
+      },
+      {
+        id: 'mcq35', mod: 'lec8',
+        q: 'Which hydrophilic acrylic resin cuts semi-thin (0.5–2 µm) sections with high morphological clarity for renal, bone marrow, and lymph node light microscopy?',
+        options: ['Glycol Methacrylate (GMA)', 'Methyl Methacrylate (MMA)', 'Spurr’s Epoxy Resin', 'Carbowax'],
+        ans: 0,
+        rationale: 'GMA is water-miscible and cuts crisp 0.5–2 µm semi-thin sections ideal for fine glomerular and hematopoietic detail.'
+      },
+      {
+        id: 'mcq36', mod: 'lec8',
+        q: 'Among epoxy resins used for Transmission Electron Microscopy (<100 nm sections), which formulation has ultra-low viscosity for rapid penetration into dense bone and plant cell walls?',
+        options: ['Spurr’s Resin', 'Araldite', 'Paraplast', 'OCT Compound'],
+        ans: 0,
+        rationale: 'Spurr’s epoxy resin features ultra-low viscosity, enabling rapid infiltration of dense calcified or plant specimens, whereas Araldite minimizes curing shrinkage.'
+      },
+      {
+        id: 'mcq37', mod: 'lec8',
+        q: 'What is the primary purpose of rapid snap-freezing tissue embedded in OCT compound at -20°C?',
+        options: ['To solidify the matrix rapidly without forming water ice crystals ("Swiss cheese" vacuolization artifact)', 'To melt away all cellular lipids', 'To polymerize epoxy cross-links', 'To decalcify trabecular bone'],
+        ans: 0,
+        rationale: 'Slow freezing creates large ice crystals that rupture cells ("Swiss cheese" artifact); rapid snap-freezing in OCT solidifies tissue smoothly for frozen sections and DIF.'
+      },
+      {
+        id: 'mcq38', mod: 'lec8',
+        q: 'A technician places freshly cast warm paraffin molds directly into a -20°C freezer to speed up cooling, resulting in fractured blocks. What is the proper cooling method?',
+        options: ['Cool gradually on a cold plate maintained at approximately -5°C', 'Plunge the warm mold into boiling water first', 'Leave the block in a 65°C oven overnight', 'Store the block in 70% ethanol'],
+        ans: 0,
+        rationale: 'Rapid thermal shock in sub-zero freezers cracks paraffin; controlled cooling on a -5°C cold plate yields uniform micro-crystals without fractures.'
+      }
+    ];
+
+    // =========================================================================
+    // 4. TRUE / FALSE RAPID-FIRE STATEMENTS BANK (32 Tricky Exam Statements)
+    // =========================================================================
+    const TF_DATA = [
+      // Lecture 1 & 2
+      { id: 'tf1', mod: 'lec1', stmt: 'Histopathology can provide a final, definitive diagnosis when blood tests and radiological imaging are inconclusive.', ans: true, rationale: 'True! Microscopic examination of diseased tissue architecture provides the definitive diagnosis, tumor grade, and margin status.' },
+      { id: 'tf2', mod: 'lec1', stmt: 'Cytopathology focuses primarily on multi-layered stromal architecture rather than individual cellular and nuclear changes.', ans: false, rationale: 'False! Cytopathology focuses on individual cell structure (size, shape, nuclear/cytoplasmic detail), whereas histopathology examines tissue architecture.' },
+      { id: 'tf3', mod: 'lec2', stmt: 'An incisional biopsy removes the entire tumor mass, whereas an excisional biopsy removes only a small diagnostic fragment.', ans: false, rationale: 'False! It is the exact opposite: Excisional removes the whole lesion; Incisional samples a small piece of a larger lesion.' },
+      { id: 'tf4', mod: 'lec2', stmt: 'Biopsy specimens come from living organisms, whereas autopsy specimens are collected post-mortem.', ans: true, rationale: 'True! "Bio-opsis" means vision of life (living patient), while autopsy examines post-mortem tissues.' },
+
+      // Lecture 3
+      { id: 'tf5', mod: 'lec3', stmt: 'Autolysis is caused by bacterial overgrowth, whereas putrefaction is caused by intracellular lysosomal enzymes.', ans: false, rationale: 'False! Autolysis is self-digestion by intracellular lysosomal hydrolases; putrefaction is bacterial/fungal decomposition.' },
+      { id: 'tf6', mod: 'lec3', stmt: 'Perfusion fixation delivers fixative through the intact vascular system, reaching deep internal cells almost instantaneously.', ans: true, rationale: 'True! Flushing saline followed by fixative via the heart/arteries rapidly fixes deep organs like whole brains and kidneys.' },
+      { id: 'tf7', mod: 'lec3', stmt: 'A single universal chemical fixative exists that meets every ideal criterion for all diagnostic and research applications.', ans: false, rationale: 'False! No single universal fixative exists; each fixative has trade-offs and must be selected based on the target tissue and test.' },
+      { id: 'tf8', mod: 'lec3', stmt: 'Heat fixation is routinely used for large surgical pathology tissue blocks because it prevents shrinkage.', ans: false, rationale: 'False! Heat fixation causes severe shrinkage and charring in tissue blocks and is only used for bacterial smears on glass slides.' },
+
+      // Lecture 4
+      { id: 'tf9', mod: 'lec4', stmt: 'Non-coagulant fixatives like formaldehyde mask antigenic epitopes and often require Heat-Induced Epitope Retrieval (HIER) before immunohistochemistry.', ans: true, rationale: 'True! Methylene cross-links can sterically block antibodies, requiring HIER to unmask epitopes.' },
+      { id: 'tf10', mod: 'lec4', stmt: 'Glutaraldehyde penetrates tissue blocks much faster than formaldehyde and is therefore ideal for large 2 cm surgical resections.', ans: false, rationale: 'False! Glutaraldehyde has a larger molecular size and penetrates very slowly (<1 mm³ tissue cubes are required for EM).' },
+      { id: 'tf11', mod: 'lec4', stmt: 'Acetic acid swells collagen fibers, counteracting the shrinkage caused by picric acid and ethanol in Bouin’s and Carnoy’s fluids.', ans: true, rationale: 'True! Compound fixatives pair swelling agents (acetic acid) with shrinking agents (picric acid/ethanol) to preserve true cell volume.' },
+      { id: 'tf12', mod: 'lec4', stmt: 'Helly’s fluid preserves red blood cells and cytoplasmic granules because formalin replaces the acetic acid found in Zenker’s fluid.', ans: true, rationale: 'True! Acetic acid in Zenker’s lyses RBCs and dissolves acid-soluble granules, whereas Helly’s (Zenker-Formol) preserves them.' },
+      { id: 'tf13', mod: 'lec4', stmt: 'Potassium dichromate-fixed tissues must be washed thoroughly in running tap water before alcohol dehydration to prevent insoluble chrome oxide precipitates.', ans: true, rationale: 'True! Direct transfer from dichromate into alcohol reduces dichromate into insoluble green/brown chrome oxide deposits.' },
+      { id: 'tf14', mod: 'lec4', stmt: 'Mercury pigment is removed from sections using saturated alcoholic picric acid, while formalin pigment is removed with Lugol’s iodine.', ans: false, rationale: 'False! They are reversed: Formalin pigment uses saturated alcoholic picric acid; Mercury pigment uses Lugol’s iodine + sodium thiosulfate.' },
+      { id: 'tf15', mod: 'lec4', stmt: '95% ethanol is the standard wet fixative for cervical Pap smears, while 100% methanol is used for air-dried peripheral blood smears.', ans: true, rationale: 'True! Wet cytology smears go immediately into 95% ethanol; air-dried hematology smears are fixed in anhydrous 100% methanol.' },
+
+      // Lecture 5 & 6
+      { id: 'tf16', mod: 'lec5_6', stmt: 'Slightly hypertonic buffered fixatives (>340 mOsm adjusted with sucrose) yield superior ultrastructural preservation in Electron Microscopy.', ans: true, rationale: 'True! Slight hypertonicity prevents cellular swelling and organelle rupture during EM fixation.' },
+      { id: 'tf17', mod: 'lec5_6', stmt: 'Whole adult brains require approximately 2 weeks of fixation in 10% NBF to harden soft neural tissue prior to slicing.', ans: true, rationale: 'True! Whole brains are large and lipid-rich, requiring ~2 weeks in NBF before clean coronal slicing.' },
+      { id: 'tf18', mod: 'lec5_6', stmt: 'Nitric acid (HNO₃) is gentler on nuclear staining and spares hemosiderin pigment better than Formic acid during decalcification.', ans: false, rationale: 'False! Formic acid is gentler and spares hemosiderin; Nitric acid is faster (1–3 days) but damages nuclear staining if prolonged.' },
+      { id: 'tf19', mod: 'lec5_6', stmt: 'The chemical Ammonium Oxalate test detects residual calcium ions in spent decalcifying fluid to verify whether decalcification is complete.', ans: true, rationale: 'True! Adding ammonium oxalate to neutralized spent fluid forms a white calcium oxalate precipitate if calcium is still leaching out.' },
+      { id: 'tf20', mod: 'lec5_6', stmt: 'In the Kaiserling museum method, Kaiserling III is a pure glycerin solution that matches tissue refractive index for long-term display.', ans: true, rationale: 'True! KIII glycerin prevents desiccation, inhibits fungal growth, and provides optical clarity in sealed museum jars.' },
+
+      // Lecture 7
+      { id: 'tf21', mod: 'lec7', stmt: 'Delicate tissues such as embryonic specimens or brain should start dehydration in 30%–50% ethanol rather than 70% ethanol to prevent violent osmotic shock.', ans: true, rationale: 'True! Starting at lower alcohol concentrations (30–50%) prevents severe shrinkage and collapse in fragile tissues.' },
+      { id: 'tf22', mod: 'lec7', stmt: 'Prolonged immersion in xylene makes tissues soft, mushy, and unable to hold a sharp edge.', ans: false, rationale: 'False! Prolonged exposure to xylene extracts structural lipids and causes severe hardening and brittleness.' },
+      { id: 'tf23', mod: 'lec7', stmt: 'Overheating molten paraffin wax above 62–65°C "cooks" tissues, causing nuclear shrinkage and loss of immunohistochemical antigenicity.', ans: true, rationale: 'True! Wax baths should stay only 2–4°C above melting point (around 58–60°C); >62°C damages nuclei and epitopes.' },
+      { id: 'tf24', mod: 'lec7', stmt: 'Continuous agitation during tissue processing exchanges saturated boundary layers and cuts processing time by 25%–30%.', ans: true, rationale: 'True! Agitation, moderate heat, and vacuum significantly accelerate reagent diffusion.' },
+      { id: 'tf25', mod: 'lec7', stmt: '"Floater" cross-contamination on a slide is typically caused by dirty embedding forceps or an un-skimmed flotation water bath.', ans: true, rationale: 'True! Wiping forceps between blocks and skimming the water bath prevents extraneous tissue fragments ("floaters") from contaminating patient slides.' },
+
+      // Lecture 8
+      { id: 'tf26', mod: 'lec8', stmt: 'Adding 0.5–2% beeswax to paraffin increases adhesiveness between sections to improve continuous serial ribboning.', ans: true, rationale: 'True! Beeswax increases tackiness between adjacent sections, helping them adhere into long ribbons.' },
+      { id: 'tf27', mod: 'lec8', stmt: 'Carbowax (Polyethylene Glycol) sections float easily on standard warm distilled water baths just like paraffin sections.', ans: false, rationale: 'False! Carbowax is water-soluble and hygroscopic—sections dissolve on regular water baths and require specialized flotation fluids.' },
+      { id: 'tf28', mod: 'lec8', stmt: 'Celloidin and Low Viscosity Nitrocellulose (LVN) blocks are stored dry in cardboard boxes at room temperature.', ans: false, rationale: 'False! Celloidin/LVN blocks shrink and crack if dried; they must be stored wet in 70% alcohol.' },
+      { id: 'tf29', mod: 'lec8', stmt: 'Gelatin embedding requires post-embedding formalin fixation to render the gelatin insoluble prior to frozen sectioning.', ans: true, rationale: 'True! Formalin cross-links the gelatin matrix so it holds fragmented/friable tissue together during cryotomy.' },
+      { id: 'tf30', mod: 'lec8', stmt: 'Glycol Methacrylate (GMA) is hydrophobic, whereas Methyl Methacrylate (MMA) is water-miscible.', ans: false, rationale: 'False! GMA is hydrophilic (water-miscible) for 0.5–2 µm semi-thin sections; MMA is hydrophobic and ultra-hard for undecalcified bone.' },
+      { id: 'tf31', mod: 'lec8', stmt: 'Araldite is an aromatic epoxy resin prized in Electron Microscopy for minimal volume shrinkage during polymerization.', ans: true, rationale: 'True! Araldite exhibits minimal curing shrinkage, preserving delicate cellular membranes for TEM.' },
+      { id: 'tf32', mod: 'lec8', stmt: 'OCT compound remains liquid at room temperature and solidifies into an ice-crystal-free matrix at -20°C.', ans: true, rationale: 'True! OCT (polyvinyl alcohol + PEG) freezes smoothly at -20°C for cryostat frozen sections and direct immunofluorescence.' }
+    ];
+
+    // =========================================================================
+    // 5. PERSISTENT STATE & SOUND ENGINE (Web Audio API — Zero External URLs)
+    // =========================================================================
+    const STORAGE_KEY = 'histo_lab_mastery_v1';
+
+    let playerState = {
+      xp: 0,
+      bestStreak: 0,
+      totalAnswered: 0,
+      totalCorrect: 0,
+      soundEnabled: true,
+      flashcardStatus: {}, // { fc1: 'mastered' | 'gotit' | 'review' }
+      missedIds: [],       // Array of question IDs ('mcq1', 'tf4', etc.)
+      moduleStats: {}      // { lec1: { answered: 0, correct: 0 }, ... }
+    };
+
+    // Load saved state safely
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        playerState = { ...playerState, ...parsed };
+      }
+    } catch (e) {
+      console.warn('LocalStorage unavailable, running in session memory.');
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(playerState));
+      } catch (e) {}
+      updateGlobalHUD();
+    }
+
+    // Web Audio Synthesizer for Crisp Clinical Feedback
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function playTone(type) {
+      if (!playerState.soundEnabled) return;
+      try {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        const now = audioCtx.currentTime;
+        if (type === 'correct') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(523.25, now); // C5
+          osc.frequency.setValueAtTime(659.25, now + 0.08); // E5
+          osc.frequency.setValueAtTime(783.99, now + 0.16); // G5
+          gain.gain.setValueAtTime(0.15, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+          osc.start(now);
+          osc.stop(now + 0.35);
+        } else if (type === 'wrong') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.setValueAtTime(175, now + 0.12);
+          gain.gain.setValueAtTime(0.15, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+          osc.start(now);
+          osc.stop(now + 0.32);
+        } else if (type === 'flip') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(380, now);
+          osc.frequency.exponentialRampToValueAtTime(540, now + 0.09);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+          osc.start(now);
+          osc.stop(now + 0.1);
+        } else if (type === 'levelup') {
+          osc.type = 'triangle';
+          [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+            osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+          });
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+          osc.start(now);
+          osc.stop(now + 0.5);
+        }
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      playerState.soundEnabled = !playerState.soundEnabled;
+      saveState();
+      updateSoundIcons();
+    }
+
+    function updateSoundIcons() {
+      const onIcon = document.getElementById('sound-on-icon');
+      const offIcon = document.getElementById('sound-off-icon');
+      if (playerState.soundEnabled) {
+        onIcon.classList.remove('hidden');
+        offIcon.classList.add('hidden');
+      } else {
+        onIcon.classList.add('hidden');
+        offIcon.classList.remove('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 6. RANK PROGRESSION & GLOBAL HUD
+    // =========================================================================
+    const RANKS = [
+      { name: 'Lab Trainee', minXp: 0 },
+      { name: 'Junior Technician', minXp: 500 },
+      { name: 'Senior Histotechnologist', minXp: 1500 },
+      { name: 'Chief Pathologist', minXp: 3500 }
+    ];
+
+    function getRankInfo(xp) {
+      let current = RANKS[0];
+      let next = null;
+      for (let i = 0; i < RANKS.length; i++) {
+        if (xp >= RANKS[i].minXp) {
+          current = RANKS[i];
+          next = RANKS[i + 1] || null;
+        }
+      }
+      let pct = 100;
+      if (next) {
+        pct = Math.min(100, Math.round(((xp - current.minXp) / (next.minXp - current.minXp)) * 100));
+      }
+      return { current, next, pct };
+    }
+
+    let currentStreak = 0;
+
+    function updateGlobalHUD() {
+      const rankInfo = getRankInfo(playerState.xp);
+      const acc = playerState.totalAnswered > 0
+        ? Math.round((playerState.totalCorrect / playerState.totalAnswered) * 100)
+        : 0;
+
+      document.getElementById('header-rank').textContent = rankInfo.current.name;
+      document.getElementById('header-xp').textContent = `${playerState.xp.toLocaleString()} XP`;
+      document.getElementById('header-streak').textContent = currentStreak;
+      document.getElementById('header-acc').textContent = `${acc}%`;
+
+      document.getElementById('banner-rank').textContent = rankInfo.current.name;
+      document.getElementById('banner-xp').textContent = `${playerState.xp.toLocaleString()} XP`;
+      document.getElementById('rank-progress-bar').style.width = `${rankInfo.pct}%`;
+      document.getElementById('banner-best-streak').textContent = playerState.bestStreak;
+
+      if (rankInfo.next) {
+        document.getElementById('rank-next-label').textContent = `Next: ${rankInfo.next.name} (${rankInfo.next.minXp} XP)`;
+      } else {
+        document.getElementById('rank-next-label').textContent = 'Max Rank Achieved! 👑';
+      }
+
+      // Missed Questions Button
+      const missedCount = playerState.missedIds.length;
+      document.getElementById('missed-count-badge').textContent = missedCount;
+      document.getElementById('missed-review-btn').disabled = missedCount === 0;
+
+      renderModulesGrid();
+    }
+
+    function showXpToast(points, label = '') {
+      const container = document.getElementById('xp-toast-container');
+      const toast = document.createElement('div');
+      toast.className = 'animate-float-up bg-teal-600 text-white text-xs font-extrabold px-3 py-1.5 rounded-full shadow-lg';
+      toast.textContent = `+${points} XP ${label}`;
+      container.appendChild(toast);
+      setTimeout(() => toast.remove(), 850);
+    }
+
+    // =========================================================================
+    // 7. DASHBOARD RENDERING & MODE SELECTION
+    // =========================================================================
+    let selectedMode = 'flashcards'; // 'flashcards' | 'mcq' | 'tf'
+
+    function selectMode(mode) {
+      selectedMode = mode;
+      const modes = ['flashcards', 'mcq', 'tf'];
+      const styles = {
+        flashcards: 'border-teal-500 bg-teal-50/40',
+        mcq: 'border-indigo-500 bg-indigo-50/40',
+        tf: 'border-amber-500 bg-amber-50/40'
+      };
+
+      modes.forEach(m => {
+        const el = document.getElementById(`mode-card-${m}`);
+        el.className = `mode-selector-card text-left p-4 rounded-xl border-2 transition flex flex-col justify-between gap-3 ${
+          m === mode ? styles[m] : 'border-slate-200 bg-white hover:border-slate-300'
+        }`;
+      });
+    }
+
+    function renderModulesGrid() {
+      const grid = document.getElementById('modules-grid');
+      grid.innerHTML = '';
+
+      MODULES.forEach(mod => {
+        // Compute mastery combining flashcards mastered + quiz accuracy
+        const modCards = FLASHCARDS_DATA.filter(c => c.mod === mod.id);
+        const masteredCards = modCards.filter(c => playerState.flashcardStatus[c.id] === 'mastered').length;
+        const mStat = playerState.moduleStats[mod.id] || { answered: 0, correct: 0 };
+
+        const cardRatio = modCards.length > 0 ? (masteredCards / modCards.length) : 0;
+        const quizRatio = mStat.answered > 0 ? Math.min(1, mStat.correct / Math.max(5, mStat.answered)) : 0;
+        const masteryPct = Math.round(((cardRatio * 0.5) + (quizRatio * 0.5)) * 100);
+
+        const modMcqCount = MCQ_DATA.filter(q => q.mod === mod.id).length;
+        const modTfCount = TF_DATA.filter(q => q.mod === mod.id).length;
+
+        const card = document.createElement('div');
+        card.onclick = () => launchGame(mod.id);
+        card.className = 'cursor-pointer group bg-white rounded-2xl border border-slate-200 hover:border-teal-500 p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-4';
+        card.innerHTML = `
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 group-hover:bg-teal-50 group-hover:text-teal-700 transition">
+                ${mod.number}
+              </span>
+              <span class="text-xl">${mod.icon}</span>
+            </div>
+            <h4 class="font-extrabold text-slate-900 text-base group-hover:text-teal-700 transition leading-snug">
+              ${mod.title}
+            </h4>
+            <p class="text-xs text-slate-500 leading-relaxed">
+              ${mod.desc}
+            </p>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+              <span>🗂️ ${modCards.length} Cards • 🧪 ${modMcqCount} MCQs • ⚡ ${modTfCount} T/F</span>
+              <span class="text-teal-700 font-bold">${masteryPct}% Mastery</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full bg-teal-500 rounded-full transition-all duration-500" style="width: ${masteryPct}%"></div>
+            </div>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    // =========================================================================
+    // 8. SESSION ORCHESTRATION & ARENA NAVIGATION
+    // =========================================================================
+    let activeSession = {
+      mode: 'flashcards',
+      moduleId: 'all',
+      isMissedReview: false,
+      items: [],
+      index: 0,
+      sessionXp: 0,
+      sessionAnswered: 0,
+      sessionCorrect: 0,
+      sessionMissed: [],
+      timerInterval: null,
+      timeLeft: 25
+    };
+
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function getModuleLabel(modId) {
+      if (modId === 'all') return 'All 7 Lectures (Boss Mode)';
+      if (modId === 'missed') return 'Missed Questions Drill';
+      const found = MODULES.find(m => m.id === modId);
+      return found ? `${found.number}: ${found.title}` : modId;
+    }
+
+    function launchGame(moduleId, isMissed = false) {
+      clearTimer();
+      activeSession.moduleId = moduleId;
+      activeSession.isMissedReview = isMissed;
+      activeSession.index = 0;
+      activeSession.sessionXp = 0;
+      activeSession.sessionAnswered = 0;
+      activeSession.sessionCorrect = 0;
+      activeSession.sessionMissed = [];
+
+      // Switch views
+      document.getElementById('dashboard-view').classList.add('hidden');
+      document.getElementById('arena-view').classList.remove('hidden');
+      document.getElementById('flashcard-stage').classList.add('hidden');
+      document.getElementById('mcq-stage').classList.add('hidden');
+      document.getElementById('tf-stage').classList.add('hidden');
+
+      document.getElementById('arena-module-title').textContent = getModuleLabel(isMissed ? 'missed' : moduleId);
+      updateSessionScoreUI();
+
+      if (isMissed) {
+        // Build mixed queue from missedIds
+        const missedMcqs = MCQ_DATA.filter(q => playerState.missedIds.includes(q.id)).map(q => ({ ...q, qType: 'mcq' }));
+        const missedTfs = TF_DATA.filter(q => playerState.missedIds.includes(q.id)).map(q => ({ ...q, qType: 'tf' }));
+        activeSession.items = shuffleArray([...missedMcqs, ...missedTfs]);
+        if (activeSession.items.length === 0) {
+          goHome();
+          return;
+        }
+        renderMissedItem();
+        return;
+      }
+
+      activeSession.mode = selectedMode;
+
+      if (selectedMode === 'flashcards') {
+        document.getElementById('arena-mode-badge').textContent = '🗂️ Flashcard Studio';
+        document.getElementById('arena-timer-display').classList.add('hidden');
+        document.getElementById('arena-combo-badge').classList.add('hidden');
+        const pool = moduleId === 'all' ? FLASHCARDS_DATA : FLASHCARDS_DATA.filter(c => c.mod === moduleId);
+        activeSession.items = shuffleArray(pool);
+        fcFilter = 'all';
+        updateFilterButtonsUI();
+        document.getElementById('flashcard-stage').classList.remove('hidden');
+        renderFlashcard();
+      } else if (selectedMode === 'mcq') {
+        document.getElementById('arena-mode-badge').textContent = '🧪 Multiple-Choice Lab Challenge';
+        const pool = moduleId === 'all' ? shuffleArray(MCQ_DATA).slice(0, 15) : shuffleArray(MCQ_DATA.filter(q => q.mod === moduleId));
+        activeSession.items = pool;
+        document.getElementById('mcq-stage').classList.remove('hidden');
+        renderMcqQuestion();
+      } else if (selectedMode === 'tf') {
+        document.getElementById('arena-mode-badge').textContent = '⚡ Rapid-Fire True / False';
+        document.getElementById('arena-timer-display').classList.add('hidden');
+        const pool = moduleId === 'all' ? shuffleArray(TF_DATA).slice(0, 15) : shuffleArray(TF_DATA.filter(q => q.mod === moduleId));
+        activeSession.items = pool;
+        document.getElementById('tf-stage').classList.remove('hidden');
+        renderTfQuestion();
+      }
+    }
+
+    function startMissedReview() {
+      if (playerState.missedIds.length === 0) return;
+      launchGame('missed', true);
+    }
+
+    function renderMissedItem() {
+      const item = activeSession.items[activeSession.index];
+      document.getElementById('mcq-stage').classList.add('hidden');
+      document.getElementById('tf-stage').classList.add('hidden');
+      document.getElementById('arena-mode-badge').textContent = '🎯 Missed Questions Review';
+
+      if (item.qType === 'mcq') {
+        activeSession.mode = 'mcq';
+        document.getElementById('mcq-stage').classList.remove('hidden');
+        renderMcqQuestion();
+      } else {
+        activeSession.mode = 'tf';
+        document.getElementById('tf-stage').classList.remove('hidden');
+        renderTfQuestion();
+      }
+    }
+
+    function goHome() {
+      clearTimer();
+      document.getElementById('arena-view').classList.add('hidden');
+      document.getElementById('dashboard-view').classList.remove('hidden');
+      updateGlobalHUD();
+    }
+
+    function updateSessionScoreUI() {
+      document.getElementById('arena-session-score').textContent = `${activeSession.sessionXp} pts`;
+      const comboBadge = document.getElementById('arena-combo-badge');
+      if (currentStreak >= 2) {
+        comboBadge.classList.remove('hidden');
+        comboBadge.textContent = `🔥 ${currentStreak}x Streak!`;
+      } else {
+        comboBadge.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 9. FLASHCARD STUDIO ENGINE
+    // =========================================================================
+    let isCardFlipped = false;
+    let fcFilter = 'all';
+
+    function getFilteredFlashcards() {
+      if (fcFilter === 'review') {
+        const filtered = activeSession.items.filter(c => playerState.flashcardStatus[c.id] === 'review');
+        return filtered.length > 0 ? filtered : activeSession.items;
+      }
+      return activeSession.items;
+    }
+
+    function setFlashcardFilter(filter) {
+      fcFilter = filter;
+      activeSession.index = 0;
+      updateFilterButtonsUI();
+      renderFlashcard();
+    }
+
+    function updateFilterButtonsUI() {
+      const btnAll = document.getElementById('fc-filter-all');
+      const btnRev = document.getElementById('fc-filter-review');
+      if (fcFilter === 'all') {
+        btnAll.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition';
+        btnRev.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition';
+      } else {
+        btnRev.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 text-white transition';
+        btnAll.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition';
+      }
+    }
+
+    function shuffleFlashcards() {
+      activeSession.items = shuffleArray(activeSession.items);
+      activeSession.index = 0;
+      renderFlashcard();
+    }
+
+    function renderFlashcard() {
+      const deck = getFilteredFlashcards();
+      if (activeSession.index >= deck.length) activeSession.index = 0;
+      const card = deck[activeSession.index];
+
+      // Reset flip state smoothly
+      isCardFlipped = false;
+      document.getElementById('flashcard-inner').classList.remove('rotate-y-180');
+
+      const modObj = MODULES.find(m => m.id === card.mod);
+      const modLabel = modObj ? modObj.number : 'Lecture';
+
+      document.getElementById('fc-front-tag').textContent = modLabel;
+      document.getElementById('fc-back-tag').textContent = modLabel;
+      document.getElementById('fc-front-text').textContent = card.front;
+      document.getElementById('fc-back-text').textContent = card.back;
+      document.getElementById('fc-pearl-text').textContent = card.pearl;
+
+      // Status pill
+      const status = playerState.flashcardStatus[card.id];
+      const pill = document.getElementById('fc-status-pill');
+      if (status === 'mastered') {
+        pill.textContent = '🌟 Mastered';
+        pill.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800';
+      } else if (status === 'gotit') {
+        pill.textContent = '👍 Got It';
+        pill.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800';
+      } else if (status === 'review') {
+        pill.textContent = '🔄 Needs Review';
+        pill.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-rose-100 text-rose-800';
+      } else {
+        pill.textContent = 'Unrated';
+        pill.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600';
+      }
+
+      // Progress bar
+      document.getElementById('arena-progress-text').textContent = `Card ${activeSession.index + 1} of ${deck.length}`;
+      const pct = Math.round(((activeSession.index + 1) / deck.length) * 100);
+      document.getElementById('arena-progress-bar').style.width = `${pct}%`;
+    }
+
+    function flipFlashcard() {
+      isCardFlipped = !isCardFlipped;
+      const inner = document.getElementById('flashcard-inner');
+      if (isCardFlipped) {
+        inner.classList.add('rotate-y-180');
+      } else {
+        inner.classList.remove('rotate-y-180');
+      }
+      playTone('flip');
+    }
+
+    function rateFlashcard(rating) {
+      const deck = getFilteredFlashcards();
+      const card = deck[activeSession.index];
+      playerState.flashcardStatus[card.id] = rating;
+
+      const xpMap = { review: 10, gotit: 25, mastered: 40 };
+      const earned = xpMap[rating] || 15;
+      playerState.xp += earned;
+      activeSession.sessionXp += earned;
+      activeSession.sessionAnswered += 1;
+      if (rating !== 'review') activeSession.sessionCorrect += 1;
+
+      playTone(rating === 'review' ? 'flip' : 'correct');
+      showXpToast(earned, rating === 'mastered' ? '🌟' : '');
+      saveState();
+      updateSessionScoreUI();
+
+      // Advance to next card or finish
+      if (activeSession.index + 1 < deck.length) {
+        activeSession.index++;
+        renderFlashcard();
+      } else {
+        finishSession();
+      }
+    }
+
+    function nextFlashcard() {
+      const deck = getFilteredFlashcards();
+      activeSession.index = (activeSession.index + 1) % deck.length;
+      renderFlashcard();
+    }
+
+    function prevFlashcard() {
+      const deck = getFilteredFlashcards();
+      activeSession.index = (activeSession.index - 1 + deck.length) % deck.length;
+      renderFlashcard();
+    }
+
+    // =========================================================================
+    // 10. MULTIPLE-CHOICE LAB CHALLENGE ENGINE
+    // =========================================================================
+    let mcqLocked = false;
+    let currentShuffledOptions = [];
+
+    function clearTimer() {
+      if (activeSession.timerInterval) {
+        clearInterval(activeSession.timerInterval);
+        activeSession.timerInterval = null;
+      }
+    }
+
+    function startMcqTimer() {
+      clearTimer();
+      const useTimer = document.getElementById('mcq-timer-toggle').checked;
+      const timerBadge = document.getElementById('arena-timer-display');
+      if (!useTimer) {
+        timerBadge.classList.add('hidden');
+        return;
+      }
+
+      activeSession.timeLeft = 25;
+      timerBadge.classList.remove('hidden');
+      timerBadge.textContent = `⏱️ ${activeSession.timeLeft}s`;
+      timerBadge.className = 'px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 font-mono font-bold';
+
+      activeSession.timerInterval = setInterval(() => {
+        activeSession.timeLeft--;
+        timerBadge.textContent = `⏱️ ${activeSession.timeLeft}s`;
+        if (activeSession.timeLeft <= 7) {
+          timerBadge.className = 'px-2.5 py-0.5 rounded-md bg-rose-100 text-rose-700 font-mono font-bold animate-pulse';
+        }
+        if (activeSession.timeLeft <= 0) {
+          clearTimer();
+          handleMcqTimeout();
+        }
+      }, 1000);
+    }
+
+    function renderMcqQuestion() {
+      mcqLocked = false;
+      const qObj = activeSession.items[activeSession.index];
+      const total = activeSession.items.length;
+
+      document.getElementById('arena-progress-text').textContent = `Question ${activeSession.index + 1} of ${total}`;
+      document.getElementById('arena-progress-bar').style.width = `${Math.round(((activeSession.index + 1) / total) * 100)}%`;
+
+      const modObj = MODULES.find(m => m.id === qObj.mod);
+      document.getElementById('mcq-lecture-pill').textContent = modObj ? modObj.number : 'Histopathology';
+      document.getElementById('mcq-question-text').textContent = qObj.q;
+
+      const feedbackBox = document.getElementById('mcq-feedback-box');
+      feedbackBox.classList.add('hidden');
+
+      // Shuffle options while tracking correct index
+      const indexedOpts = qObj.options.map((text, idx) => ({ text, isCorrect: idx === qObj.ans }));
+      currentShuffledOptions = shuffleArray(indexedOpts);
+
+      const container = document.getElementById('mcq-options-container');
+      container.innerHTML = '';
+      const letters = ['A', 'B', 'C', 'D'];
+
+      currentShuffledOptions.forEach((opt, i) => {
+        const btn = document.createElement('button');
+        btn.id = `mcq-opt-${i}`;
+        btn.onclick = () => selectMcqOption(i);
+        btn.className = 'w-full text-left p-4 rounded-2xl border-2 border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition flex items-center gap-3.5 font-medium text-sm sm:text-base text-slate-800';
+        btn.innerHTML = `
+          <span class="w-8 h-8 shrink-0 rounded-xl bg-slate-100 text-slate-700 font-extrabold text-xs flex items-center justify-center border border-slate-200">
+            ${letters[i]}
+          </span>
+          <span>${opt.text}</span>
+        `;
+        container.appendChild(btn);
+      });
+
+      startMcqTimer();
+    }
+
+    function selectMcqOption(chosenIdx) {
+      if (mcqLocked) return;
+      mcqLocked = true;
+      clearTimer();
+
+      const qObj = activeSession.items[activeSession.index];
+      const chosen = currentShuffledOptions[chosenIdx];
+      const isRight = chosen.isCorrect;
+
+      // Style all buttons
+      currentShuffledOptions.forEach((opt, idx) => {
+        const btn = document.getElementById(`mcq-opt-${idx}`);
+        btn.disabled = true;
+        if (opt.isCorrect) {
+          btn.className = 'w-full text-left p-4 rounded-2xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 font-bold flex items-center gap-3.5 text-sm sm:text-base';
+        } else if (idx === chosenIdx && !isRight) {
+          btn.className = 'w-full text-left p-4 rounded-2xl border-2 border-rose-500 bg-rose-50 text-rose-950 font-semibold flex items-center gap-3.5 text-sm sm:text-base animate-shake';
+        } else {
+          btn.className = 'w-full text-left p-4 rounded-2xl border-2 border-slate-100 bg-slate-50 text-slate-400 flex items-center gap-3.5 text-sm sm:text-base opacity-70';
+        }
+      });
+
+      recordQuestionOutcome(qObj, isRight, isRight ? 'Correct Diagnosis!' : 'Incorrect Selection');
+      showMcqRationale(isRight, isRight ? 'Correct Diagnosis!' : 'Incorrect Selection', qObj.rationale);
+    }
+
+    function handleMcqTimeout() {
+      if (mcqLocked) return;
+      mcqLocked = true;
+      const qObj = activeSession.items[activeSession.index];
+
+      currentShuffledOptions.forEach((opt, idx) => {
+        const btn = document.getElementById(`mcq-opt-${idx}`);
+        btn.disabled = true;
+        if (opt.isCorrect) {
+          btn.className = 'w-full text-left p-4 rounded-2xl border-2 border-emerald-500 bg-emerald-50 text-emerald-950 font-bold flex items-center gap-3.5 text-sm sm:text-base';
+        } else {
+          btn.className = 'w-full text-left p-4 rounded-2xl border-2 border-slate-100 bg-slate-50 text-slate-400 flex items-center gap-3.5 text-sm sm:text-base opacity-70';
+        }
+      });
+
+      recordQuestionOutcome(qObj, false, 'Time Expired!');
+      showMcqRationale(false, '⏱️ Time Expired!', qObj.rationale);
+    }
+
+    function showMcqRationale(isRight, title, rationale) {
+      const box = document.getElementById('mcq-feedback-box');
+      box.classList.remove('hidden');
+      box.className = isRight
+        ? 'rounded-2xl p-5 border-2 border-emerald-300 bg-emerald-50/80 text-emerald-950 space-y-2 animate-pop'
+        : 'rounded-2xl p-5 border-2 border-rose-300 bg-rose-50/80 text-rose-950 space-y-2 animate-pop';
+
+      document.getElementById('mcq-feedback-icon').textContent = isRight ? '✅' : '❌';
+      document.getElementById('mcq-feedback-title').textContent = title;
+      document.getElementById('mcq-rationale-text').textContent = rationale;
+    }
+
+    function nextMcqQuestion() {
+      if (activeSession.index + 1 < activeSession.items.length) {
+        activeSession.index++;
+        if (activeSession.isMissedReview) {
+          renderMissedItem();
+        } else {
+          renderMcqQuestion();
+        }
+      } else {
+        finishSession();
+      }
+    }
+
+    // =========================================================================
+    // 11. RAPID-FIRE TRUE / FALSE SPRINT ENGINE
+    // =========================================================================
+    let tfLocked = false;
+
+    function renderTfQuestion() {
+      tfLocked = false;
+      const item = activeSession.items[activeSession.index];
+      const total = activeSession.items.length;
+
+      document.getElementById('arena-progress-text').textContent = `Statement ${activeSession.index + 1} of ${total}`;
+      document.getElementById('arena-progress-bar').style.width = `${Math.round(((activeSession.index + 1) / total) * 100)}%`;
+
+      const modObj = MODULES.find(m => m.id === item.mod);
+      document.getElementById('tf-lecture-pill').textContent = modObj ? modObj.number : 'Histopathology';
+      document.getElementById('tf-statement-text').textContent = `"${item.stmt}"`;
+
+      document.getElementById('tf-buttons-row').classList.remove('hidden');
+      document.getElementById('tf-feedback-box').classList.add('hidden');
+    }
+
+    function submitTfAnswer(userBool) {
+      if (tfLocked) return;
+      tfLocked = true;
+
+      const item = activeSession.items[activeSession.index];
+      const isRight = userBool === item.ans;
+
+      document.getElementById('tf-buttons-row').classList.add('hidden');
+      const box = document.getElementById('tf-feedback-box');
+      box.classList.remove('hidden');
+
+      box.className = isRight
+        ? 'text-left rounded-2xl p-5 border-2 border-emerald-300 bg-emerald-50/80 text-emerald-950 space-y-2 animate-pop'
+        : 'text-left rounded-2xl p-5 border-2 border-rose-300 bg-rose-50/80 text-rose-950 space-y-2 animate-pop animate-shake';
+
+      document.getElementById('tf-feedback-icon').textContent = isRight ? '⚡' : '⚠️';
+      document.getElementById('tf-feedback-title').textContent = isRight
+        ? `Correct! The statement is ${item.ans ? 'TRUE' : 'FALSE'}.`
+        : `Trap Caught! The statement is actually ${item.ans ? 'TRUE' : 'FALSE'}.`;
+      document.getElementById('tf-rationale-text').textContent = item.rationale;
+
+      recordQuestionOutcome(item, isRight);
+    }
+
+    function nextTfQuestion() {
+      if (activeSession.index + 1 < activeSession.items.length) {
+        activeSession.index++;
+        if (activeSession.isMissedReview) {
+          renderMissedItem();
+        } else {
+          renderTfQuestion();
+        }
+      } else {
+        finishSession();
+      }
+    }
+
+    // =========================================================================
+    // 12. SCORING, STREAKS & MISSED TRACKING
+    // =========================================================================
+    function recordQuestionOutcome(qObj, isRight) {
+      activeSession.sessionAnswered++;
+      playerState.totalAnswered++;
+
+      if (!playerState.moduleStats[qObj.mod]) {
+        playerState.moduleStats[qObj.mod] = { answered: 0, correct: 0 };
+      }
+      playerState.moduleStats[qObj.mod].answered++;
+
+      if (isRight) {
+        currentStreak++;
+        if (currentStreak > playerState.bestStreak) {
+          playerState.bestStreak = currentStreak;
+        }
+        activeSession.sessionCorrect++;
+        playerState.totalCorrect++;
+        playerState.moduleStats[qObj.mod].correct++;
+
+        // Remove from missedIds if mastered during review
+        playerState.missedIds = playerState.missedIds.filter(id => id !== qObj.id);
+
+        const basePts = activeSession.mode === 'mcq' ? 100 : 75;
+        const streakBonus = Math.min(100, (currentStreak - 1) * 15);
+        const totalEarned = basePts + streakBonus;
+
+        playerState.xp += totalEarned;
+        activeSession.sessionXp += totalEarned;
+
+        playTone('correct');
+        showXpToast(totalEarned, currentStreak >= 2 ? `(${currentStreak}x)` : '');
+      } else {
+        currentStreak = 0;
+        if (!playerState.missedIds.includes(qObj.id)) {
+          playerState.missedIds.push(qObj.id);
+        }
+        if (!activeSession.sessionMissed.includes(qObj.id)) {
+          activeSession.sessionMissed.push(qObj.id);
+        }
+        playTone('wrong');
+      }
+
+      saveState();
+      updateSessionScoreUI();
+    }
+
+    // =========================================================================
+    // 13. SESSION SUMMARY MODAL & CELEBRATION CONFETTI
+    // =========================================================================
+    function finishSession() {
+      clearTimer();
+      const acc = activeSession.sessionAnswered > 0
+        ? Math.round((activeSession.sessionCorrect / activeSession.sessionAnswered) * 100)
+        : 100;
+
+      const rankInfo = getRankInfo(playerState.xp);
+
+      document.getElementById('summary-xp').textContent = `+${activeSession.sessionXp}`;
+      document.getElementById('summary-accuracy').textContent = `${acc}%`;
+      document.getElementById('summary-rank').textContent = rankInfo.current.name;
+
+      if (acc >= 80) {
+        document.getElementById('summary-title').textContent = 'Chief Pathologist Precision! 🏆';
+        document.getElementById('summary-badge-icon').textContent = '🏆';
+        playTone('levelup');
+        triggerConfetti();
+      } else if (acc >= 50) {
+        document.getElementById('summary-title').textContent = 'Solid Bench Performance! 🔬';
+        document.getElementById('summary-badge-icon').textContent = '🔬';
+      } else {
+        document.getElementById('summary-title').textContent = 'Keep Practicing in the Lab! 🧪';
+        document.getElementById('summary-badge-icon').textContent = '🧪';
+      }
+
+      const missedReviewBtn = document.getElementById('summary-review-missed-btn');
+      if (activeSession.sessionMissed.length > 0) {
+        missedReviewBtn.classList.remove('hidden');
+        document.getElementById('summary-missed-count').textContent = activeSession.sessionMissed.length;
+      } else {
+        missedReviewBtn.classList.add('hidden');
+      }
+
+      document.getElementById('summary-modal').classList.remove('hidden');
+    }
+
+    function closeSummaryAndReviewMissed() {
+      document.getElementById('summary-modal').classList.add('hidden');
+      startMissedReview();
+    }
+
+    function replayCurrentSession() {
+      document.getElementById('summary-modal').classList.add('hidden');
+      launchGame(activeSession.moduleId, activeSession.isMissedReview);
+    }
+
+    function closeSummaryAndGoHome() {
+      document.getElementById('summary-modal').classList.add('hidden');
+      goHome();
+    }
+
+    // Reset Confirmation Modal Handlers
+    function openResetConfirm() {
+      document.getElementById('reset-modal').classList.remove('hidden');
+    }
+    function closeResetConfirm() {
+      document.getElementById('reset-modal').classList.add('hidden');
+    }
+    function executeResetProgress() {
+      playerState = {
+        xp: 0,
+        bestStreak: 0,
+        totalAnswered: 0,
+        totalCorrect: 0,
+        soundEnabled: playerState.soundEnabled,
+        flashcardStatus: {},
+        missedIds: [],
+        moduleStats: {}
+      };
+      currentStreak = 0;
+      saveState();
+      closeResetConfirm();
+    }
+
+    // =========================================================================
+    // 14. KEYBOARD SHORTCUTS & CONFETTI ANIMATION
+    // =========================================================================
+    document.addEventListener('keydown', (e) => {
+      const arenaVisible = !document.getElementById('arena-view').classList.contains('hidden');
+      const fcVisible = !document.getElementById('flashcard-stage').classList.contains('hidden');
+      if (!arenaVisible || !fcVisible) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        flipFlashcard();
+      } else if (e.key === '1') {
+        rateFlashcard('review');
+      } else if (e.key === '2') {
+        rateFlashcard('gotit');
+      } else if (e.key === '3') {
+        rateFlashcard('mastered');
+      } else if (e.code === 'ArrowRight') {
+        nextFlashcard();
+      } else if (e.code === 'ArrowLeft') {
+        prevFlashcard();
+      }
+    });
+
+    function triggerConfetti() {
+      const canvas = document.getElementById('confetti-canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+
+      const colors = ['#0d9488', '#4f46e5', '#f59e0b', '#10b981', '#ec4899'];
+      const particles = Array.from({ length: 90 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height - canvas.height,
+        r: Math.random() * 6 + 4,
+        d: Math.random() * 40 + 10,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        tilt: Math.random() * 10 - 10,
+        tiltAngle: 0,
+        tiltSpeed: Math.random() * 0.08 + 0.04
+      }));
+
+      let frame = 0;
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        particles.forEach(p => {
+          p.tiltAngle += p.tiltSpeed;
+          p.y += (Math.cos(p.d) + 3 + p.r / 2) * 0.9;
+          p.x += Math.sin(p.tiltAngle) * 1.5;
+
+          ctx.beginPath();
+          ctx.lineWidth = p.r;
+          ctx.strokeStyle = p.color;
+          ctx.moveTo(p.x + p.tilt + p.r / 2, p.y);
+          ctx.lineTo(p.x + p.tilt, p.y + p.tilt + p.r / 2);
+          ctx.stroke();
+        });
+
+        frame++;
+        if (frame < 130) {
+          requestAnimationFrame(draw);
+        } else {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+      }
+      draw();
+    }
+
+    // Initialize Application on Window Load
+    window.addEventListener('DOMContentLoaded', () => {
+      updateSoundIcons();
+      selectMode('flashcards');
+      updateGlobalHUD();
+    });
+  </script>
+
+  <script>
+    // Register the service worker for PWA installation and basic offline support.
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./service-worker.js")
+          .catch((error) => console.error("HistoQuest service worker registration failed:", error));
+      });
+    }
+  </script>
+</body>
+</html>
